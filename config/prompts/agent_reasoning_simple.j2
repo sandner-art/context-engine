@@ -9,32 +9,27 @@ Goals:{% for goal in agent.goals %}
 {% if location %}
 Location: {{ location.name | default(location.node_id) }} (ID: {{ location.node_id }})
 Description: {{ location.description | default("No description.") }}
-{% if location['characters'] %}Characters nearby:{% for char in location['characters'] %} {{ char.name | default(char.node_id) }} (ID: {{ char.node_id }}){% if not loop.last %},{% endif %}{% endfor %}.{% endif %}
-{% if location['items'] %}Items nearby:{% for item in location['items'] %} {{ item.name | default(item.node_id) }} (ID: {{ item.node_id }}){% if not loop.last %},{% endif %}{% endfor %}.{% endif %}
+{% if location['characters'] %}Characters nearby:{% for char in location['characters'] %} {{ char.name | default(char.node_id) }} (ID: {{ char.node_id }}){% if not loop.last %},{% endif %}{% endfor %}.{% else %} No characters nearby.{% endif %}
+{% if location['items'] %}Items nearby:{% for item in location['items'] %} {{ item.name | default(item.node_id) }} (ID: {{ item.node_id }}){% if not loop.last %},{% endif %}{% endfor %}.{% else %} No items nearby.{% endif %}
 {% if location['exits'] %}Exits:{% for direction, dest_id in location['exits'].items() %} {{ direction }} (to {{ dest_id }}){% if not loop.last %},{% endif %}{% endfor %}. Valid directions for MOVE are ONLY these exits.{% else %} There are no obvious exits.{% endif %}
 {% else %}
 Your location is unknown.
 {% endif %}
 {# --- End Location --- #}
 
-{# --- Inventory (Placeholder - Needs KG Edges like HAS_ITEM) --- #}
-{# To make DROP useful, we'll need to add inventory later. For now, assume empty. #}
-Inventory: (Currently empty)
+{# --- Inventory --- #}
+Inventory:{% if inventory %} {% for item in inventory %}{{ item.name | default(item.node_id) }} (ID: {{ item.node_id }}){% if not loop.last %}, {% endif %}{% endfor %}.{% else %} Empty.{% endif %}
 
 {# --- Memories --- #}
 {# Display most recent memories first #}
 {% if recent_memories %}Recent Memories:{% for mem in recent_memories %}
 - ({{ (time.time() - mem.timestamp) | round(0) | int }}s ago) {{ mem.event_type }}: {{ mem.content | tojson }}{% endfor %}
 {% endif %}
-{# Optional: Display memories involving player separately if useful #}
-{# {% if memories_with_player %}Recent interactions involving 'player':{% for mem in memories_with_player %}
-- ({{ (time.time() - mem.timestamp) | round(0) | int }}s ago) {{ mem.event_type }}: {{ mem.content | tojson }}{% endfor %}
-{% endif %} #}
 {# --- End Memories --- #}
 
 Available Actions: {{ available_actions | join(', ') }}
 
-Considering your current state, mood, goals, memories, location, inventory (if applicable), and nearby entities/exits, determine the single best action to take next from the Available Actions list.
+Considering your current state, mood, goals, memories, location, inventory, and nearby entities/exits, determine the single best action to take next from the Available Actions list.
 
 Provide your response ONLY as a valid JSON object enclosed in triple backticks (```json ... ```), matching this structure EXACTLY:
 {
@@ -43,7 +38,9 @@ Provide your response ONLY as a valid JSON object enclosed in triple backticks (
   "parameters": {
     # Include "message": "..." ONLY if action is SPEAK.
     # Include "direction": "..." ONLY if action is MOVE. Value MUST be one of the listed Exits: {{ location['exits'].keys() | join(', ') if location and location['exits'] else 'None' }}.
-    # Include "target_id": "NODE_ID" ONLY if action is EXAMINE, PICKUP, or DROP. Value MUST be the node_id of a character/item listed above.
+    # Include "target_id": "NODE_ID" ONLY if action is EXAMINE or PICKUP (must be ID of nearby entity/item).
+    # Include "target_id": "NODE_ID" ONLY if action is DROP (must be ID of item in Inventory).
+    # Include "target_id": "ITEM_ID", "on_target_id": "TARGET_ID" ONLY if action is USE (target_id is item from Inventory, on_target_id is nearby entity/item).
     # Leave as {} empty object if the action takes no parameters (like WAIT).
   }
 }
@@ -103,6 +100,18 @@ Example for DROP (assuming agent possesses an item with ID 'twig_01'):
 }
 ```
 
+Example for USE (assuming agent has 'key_01' and 'chest_01' is nearby):
+```json
+{
+  "reasoning": "I have the key and the chest nearby is locked. I should try using the key on the chest.",
+  "action": "USE",
+  "parameters": {
+    "target_id": "key_01",
+    "on_target_id": "chest_01"
+  }
+}
+```
+
 Example for WAIT:
 ```json
 {
@@ -126,4 +135,3 @@ Your JSON response:
    keys(): Gets the keys (exit directions) from the exits dictionary.
 #}
 {# Time module needs to be passed in context dictionary for timestamp calculation #}
-{# Inventory display is a placeholder and needs proper implementation #}

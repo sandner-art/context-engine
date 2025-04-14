@@ -250,9 +250,10 @@ if __name__ == "__main__":
             "player": {"name": "Hero", "hp": 100, "type": "Character", "goals": ["Explore"], "current_state": "idle", "mood": "curious"},
             "npc_goblin": {"name": "Gruk", "hp": 25, "type": "Character", "goals": ["Guard chest"], "current_state": "idle", "mood": "grumpy"},
             "start_room": {"name": "Start Room", "description": "A dusty room with a wooden chest.", "type": "Location", "exits": {"north":"corridor_1"}},
-            "corridor_1": {"name": "Corridor", "description": "A narrow stone corridor. It feels damp.", "type": "Location", "exits": {}}, # No exits from corridor for testing
+            "corridor_1": {"name": "Corridor", "description": "A narrow stone corridor. It feels damp.", "type": "Location", "exits": {}},
             "key_01": {"name": "Rusty Key", "description": "An old iron key, covered in rust.", "type": "Item"},
-            "chest_01": {"name": "Wooden Chest", "description": "A sturdy wooden chest. It seems locked.", "type": "Item"}, # Added chest
+            # ADD is_locked STATE TO CHEST
+            "chest_01": {"name": "Wooden Chest", "description": "A sturdy wooden chest. It seems locked.", "type": "Item", "is_locked": True, "state": "locked"},
         }
         _edges: Dict[EdgeID, EdgeData] = {
             ("player", "start_room", 0): {"relation_type": "LOCATED_IN"},
