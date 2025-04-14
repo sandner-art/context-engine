@@ -23,13 +23,15 @@ classifiers = [
     "Topic :: Software Development :: Libraries :: Application Frameworks",
 ]
 
+# <<< START OF DEPENDENCIES SECTION TO CHECK CAREFULLY >>>
 [tool.poetry.dependencies]
 python = "^3.9"
 
 # --- Core Dependencies ---
+# Check syntax on ALL these lines very carefully, especially commas in {}
 fastapi = "^0.109.0"
 uvicorn = {extras = ["standard"], version = "^0.27.0"}
-pydantic = "^2.5.0"
+pydantic = "^2.5.0" # Version might be adjusted by resolver
 pydantic-settings = "^2.1.0"
 python-dotenv = "^1.0.0"
 jinja2 = "^3.1.0"
@@ -37,50 +39,48 @@ aiofiles = "^23.2.0"
 PyYAML = "^6.0.0"
 httpx = "^0.26.0"
 
-# --- Optional KG Backends ---
-networkx = {version = "^3.2.1", optional = true} # Example optional dependency
-neo4j = {version = "^5.16.0", optional = true}    # Example optional dependency
+# --- Optional KG Backends (Add later) ---
+# networkx = {version = "^3.2.1", optional = true}
+# neo4j = {version = "^5.16.0", optional = true}
 
-# --- Optional LLM Backends ---
-transformers = {version = "^4.37.0", optional = true}
-torch = {version = "^2.1.0", optional = true}
-accelerate = {version = "^0.26.0", optional = true}
-bitsandbytes = {version = "^0.42.0", optional = true}
-peft = {version = "^0.8.0", optional = true}
-llama-cpp-python = {version = "^0.2.0", optional = true}
-openai = {version = "^1.10.0", optional = true}
-anthropic = {version = "^0.15.0", optional = true}
+# --- Optional LLM Backends (Add later) ---
+# transformers = {version = "^4.37.0", optional = true}
+# torch = {version = "^2.1.0", optional = true}
+# accelerate = {version = "^0.26.0", optional = true}
+# bitsandbytes = {version = "^0.42.0", optional = true}
+# peft = {version = "^0.8.0", optional = true}
+# llama-cpp-python = {version = "^0.2.0", optional = true}
+# openai = {version = "^1.10.0", optional = true}
+# anthropic = {version = "^0.15.0", optional = true}
 
-# --- Development Dependencies (Consolidated) ---
-pytest = {version = "^7.4.0", optional = true, group = "dev"}
-pytest-asyncio = {version = "^0.23.0", optional = true, group = "dev"}
-ruff = {version = "^0.2.0", optional = true, group = "dev"}
-ipykernel = {version = "^6.29.0", optional = true, group = "dev"} # Moved here
+# --- Development Dependencies (Add later) ---
+# pytest = {version = "^7.4.0", optional = true, group = "dev"}
+# pytest-asyncio = {version = "^0.23.0", optional = true, group = "dev"}
+# ruff = {version = "^0.2.0", optional = true, group = "dev"}
+# ipykernel = {version = "^6.29.0", optional = true, group = "dev"}
 
+# <<< END OF DEPENDENCIES SECTION >>>
+
+
+# --- Extras Section (Keep empty or add later) ---
 [tool.poetry.extras]
-# Define optional dependencies for specific backends
-# References dependencies marked optional = true above
-kg-networkx = ["networkx"]
-kg-neo4j = ["neo4j"]
-llm-hf = ["transformers", "torch", "accelerate", "bitsandbytes", "peft"]
-llm-gguf = ["llama-cpp-python"]
-llm-openai = ["openai"]
-llm-anthropic = ["anthropic"]
+# kg-networkx = ["networkx"] # Add only when networkx is defined as optional above
+# kg-neo4j = ["neo4j"]       # Add only when neo4j is defined as optional above
+# ... etc ...
 
-# --- REMOVED this redundant section ---
-# [tool.poetry.group.dev.dependencies]
-# ipykernel = "^6.29.0"
 
+# --- Build System (Essential) ---
 [build-system]
 requires = ["poetry-core>=1.0.0"]
 build-backend = "poetry.core.masonry.api"
 
-# --- Optional: Tool Configurations ---
-[tool.ruff]
-line-length = 88
-select = ["E", "F", "W", "I", "UP"]
-ignore = []
 
-[tool.pytest.ini_options]
-asyncio_mode = "auto"
+# --- Tool Configurations (Add later or keep empty) ---
+# [tool.ruff]
+# line-length = 88
+# select = ["E", "F", "W", "I", "UP"]
+# ignore = []
+
+# [tool.pytest.ini_options]
+# asyncio_mode = "auto"
 # testpaths = [ "tests" ]
