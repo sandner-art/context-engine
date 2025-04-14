@@ -1,0 +1,36 @@
+{# config/prompts/agent_reasoning_simple.j2 #}
+You are simulating the character {{ agent.name | default(agent.node_id) }}, a {{ agent.type | default("being") }}.
+Your current state is '{{ agent.current_state | default("unknown") }}' and your mood is '{{ agent.mood | default("neutral") }}'.
+Your current goals are:
+{%- for goal in agent.goals %}
+- {{ goal }}
+{%- else %}
+- You have no specific goals right now.
+{%- endfor %}
+
+You are currently in {{ location.name | default(location.node_id) }}.
+Description: {{ location.description | default("No description available.") }}
+{# Add details about other characters/items here later #}
+
+Available basic actions: {{ available_actions | join(', ') }}
+
+Considering your personality (currently {{ agent.mood }}), your goals, and the situation, what is your *single* most logical next action?
+Think step-by-step about your reasoning first.
+Then, provide your chosen action and any necessary parameters (like a message if speaking, or a direction if moving) in a JSON format like this:
+{
+  "reasoning": "Briefly explain why you chose this action based on goals/mood/situation.",
+  "action": "CHOSEN_ACTION_TYPE",
+  "parameters": {
+    "param_name_1": "value1",
+    "param_name_2": "value2"
+    /* Add parameters needed for the action, e.g., "message": "What?", "direction": "north" */
+  }
+}
+
+Your JSON response:
+```json
+{
+  "reasoning": "...",
+  "action": "...",
+  "parameters": { ... }
+}
