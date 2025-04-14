@@ -16,7 +16,7 @@ class LLMSettings(BaseSettings):
     """Configuration specific to LLM interactions."""
     openai_api_key: Optional[SecretStr] = Field(None, validation_alias='OPENAI_API_KEY')
     anthropic_api_key: Optional[SecretStr] = Field(None, validation_alias='ANTHROPIC_API_KEY')
-    default_model_name: str = "gpt-3.5-turbo"
+    default_model_name: str = "tinyllama"
     default_temperature: float = 0.7
     local_model_path: Optional[DirectoryPath] = None
     # Allow loading from .env file located in the project root
