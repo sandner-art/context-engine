@@ -1,0 +1,48 @@
+# config/logging.yaml
+version: 1
+disable_existing_loggers: False # Keep existing loggers like FastAPI's
+
+formatters:
+  standard:
+    format: '%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+    datefmt: '%Y-%m-%d %H:%M:%S'
+  detailed:
+    format: '%(asctime)s - %(name)s:%(lineno)d - %(levelname)s - %(message)s'
+
+handlers:
+  console:
+    class: logging.StreamHandler
+    level: DEBUG # Log everything to console by default (root level below controls overall)
+    formatter: standard
+    stream: ext://sys.stdout # Use stdout
+  # Optional: File handler
+  # file:
+  #   class: logging.handlers.RotatingFileHandler
+  #   level: DEBUG
+  #   formatter: detailed
+  #   filename: context_engine.log # Output log file in the run directory
+  #   maxBytes: 10485760 # 10MB
+  #   backupCount: 3
+  #   encoding: utf8
+
+loggers:
+  # Example: Set specific level for a noisy library if needed
+  # uvicorn.error:
+  #   level: WARNING
+  #   handlers: [console]
+  #   propagate: no
+  # httpx:
+  #   level: INFO # Quiet down httpx logs unless needed
+  #   handlers: [console]
+  #   propagate: no
+  neo4j: # If using neo4j driver
+    level: INFO # Set specific level for neo4j driver logs
+    handlers: [console] # Or specific file handler
+    propagate: no
+
+root:
+  # The effective level is controlled by EngineSettings.log_level override in setup_logging
+  # Set a default base level here (e.g., DEBUG to allow handlers maximum flexibility)
+  level: DEBUG
+  handlers: [console] # Add 'file' here if using the file handler
+  # propagate: yes # Default for root
