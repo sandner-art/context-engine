@@ -1,0 +1,66 @@
+# Example scenario definition (e.g., examples/simple_adventure/scenario.yaml)
+scenario_id: simple_adventure_v1
+description: A basic starting room with a player and an item.
+
+# Initial Knowledge Graph Nodes
+nodes:
+  # Player Character
+  - node_id: player
+    type: Character # Corresponds to potential Pydantic models later
+    data:
+      name: "Hero"
+      hp: 100
+      location: "start_room" # Initial location ID
+
+  # Location
+  - node_id: start_room
+    type: Location
+    data:
+      name: "Starting Room"
+      description: "A plain stone room. It feels damp and empty, save for a small chest."
+      exits: {"north": "corridor_1"} # Example exit
+
+  # Item
+  - node_id: chest_01
+    type: Item
+    data:
+      name: "Small Chest"
+      description: "A simple wooden chest. It looks unlocked."
+      weight: 5.0
+      contains: ["key_01"] # List of item IDs inside
+
+  - node_id: key_01
+    type: Item
+    data:
+      name: "Rusty Key"
+      description: "An old iron key, covered in rust."
+      weight: 0.1
+
+  # Another Location (for exit)
+  - node_id: corridor_1
+    type: Location
+    data:
+      name: "Stone Corridor"
+      description: "A narrow corridor stretches north."
+      exits: {"south": "start_room"}
+
+# Initial Knowledge Graph Edges (Relationships)
+edges:
+  # Player location
+  - u: player
+    v: start_room
+    type: LOCATED_IN # Should match potential Edge Pydantic models
+    data: {} # Optional extra data for the relationship
+
+  # Item locations
+  - u: chest_01
+    v: start_room
+    type: LOCATED_IN
+    data: {}
+  # Note: 'contains' is handled in node data for simplicity here,
+  # but could also be an edge: {u: chest_01, v: key_01, type: CONTAINS}
+
+# Optional: Initial world state variables not directly in graph
+# world_state:
+#  time_of_day: "noon"
+#  weather: "clear"

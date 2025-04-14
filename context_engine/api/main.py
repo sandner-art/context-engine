@@ -2,164 +2,158 @@
 
 import logging
 from typing import Optional
-from fastapi import FastAPI, HTTPException, Request # Added Request
+from fastapi import FastAPI, HTTPException, Request # Ensure Request is imported if needed by dependencies later
 from contextlib import asynccontextmanager
 
-# Import schemas and routers
+# Import API schemas and routers
 from .schemas import HealthResponse
 from .endpoints import command # Import the command router
 
-# Import engine components
-from ..config_loader import load_config, EngineSettings
-from ..llm.base import BaseLLMClient
-# Import specific clients based on config
-from ..llm.clients.ollama import OllamaClient
-# from ..llm.clients.openai_api import OpenAIClient # Example
-# ... potentially KG client setup ...
+# Import engine components needed for initialization and state management
+from ..config_loader import load_config, EngineSettings # EngineSettings might be needed if passed explicitly
+from ..llm.base import BaseLLMClient # Needed for type hinting in shutdown
+# Note: Specific clients (OllamaClient etc.) are typically only needed inside Engine's init logic now
+# from ..llm.clients.ollama import OllamaClient
+# Import the main Engine class - This is the central piece now
+from ..core.engine import Engine
 
-# Import the dependency provider (needed if called directly, though usually just used by FastAPI)
-# from .dependencies import get_llm_client_dependency # Usually not needed directly in main
-
+# Get a logger for this module
 logger = logging.getLogger(__name__)
 
-# --- Shared Application State will be stored in app.state ---
-# No global app_state dictionary needed here anymore
+# --- Shared Application State will be stored directly in app.state ---
+# No global app_state dictionary needed here anymore. FastAPI's app.state is used.
+
 
 # --- Lifespan Management for Shared Resources ---
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """
-    Manages lifecycle events for the FastAPI application.
-    Initializes resources on startup and cleans them up on shutdown.
-    Resources are stored in app.state for access via dependencies.
+    Manages lifecycle events for the FastAPI application using async context manager.
+    Initializes the Core Engine instance on startup, stores it in app.state.engine,
+    and calls the engine's stop method on shutdown.
     """
-    print("INFO:     Starting Context-Engine API lifespan...") # Use print as logging might not be fully ready
-    logger.info("Loading configuration and initializing resources...")
+    print("INFO:     Starting Context-Engine API lifespan...") # Initial print before logging might be fully configured by load_config
+    logger.info("Loading configuration and initializing Engine...")
 
-    # Ensure app.state exists (FastAPI creates it, but good practice)
-    # Using a simple object provides attribute access if preferred over dict keys later
-    app.state.app_state = {} # Initialize our specific state dictionary within app.state
+    # Initialize the state attribute on the app object if it doesn't exist
+    # FastAPI creates app.state automatically, but being explicit can help clarity
+    # setattr(app.state, 'engine', None) # Or just rely on setting it below
 
-    settings = load_config() # Logging should be configured now by load_config
-
-    # Initialize LLM Client based on config (Example: Ollama)
-    # Store it in app.state.app_state to be shared across requests
+    engine_instance: Optional[Engine] = None # Define variable scope
     try:
-        # Example logic: Prioritize OpenAI if key exists, otherwise use Ollama
-        # if settings.llm.openai_api_key:
-        #     from ..llm.clients.openai_api import OpenAIClient
-        #     app.state.app_state["llm_client"] = OpenAIClient(settings)
-        #     logger.info("Initialized OpenAIClient.")
-        # else:
-        #     # Fallback or default to Ollama
-        app.state.app_state["llm_client"] = OllamaClient(settings) # OllamaClient uses settings internally
-        logger.info("Initialized OllamaClient.")
+        # Initialize the *single* Engine instance for the application lifetime
+        # The Engine's __init__ handles loading config, KG, LLM initialization
+        engine_instance = Engine() # Engine() calls load_config() internally now
 
-        # --- Placeholder for KG Client Initialization ---
-        # try:
-        #     if settings.kg.type == "neo4j":
-        #          from ..kg.neo4j import Neo4jKnowledgeGraph
-        #          app.state.app_state["kg_client"] = Neo4jKnowledgeGraph(settings.kg) # Pass KG settings
-        #          logger.info("Initialized Neo4jKnowledgeGraph Client.")
-        #     else: # Default to memory
-        #          from ..kg.memory import MemoryKnowledgeGraph
-        #          app.state.app_state["kg_client"] = MemoryKnowledgeGraph()
-        #          logger.info("Initialized MemoryKnowledgeGraph Client.")
-        # except Exception as kg_e:
-        #      logger.exception(f"Failed to initialize Knowledge Graph: {kg_e}")
-        #      raise RuntimeError("Failed to initialize Knowledge Graph.") from kg_e
-        # --- End KG Placeholder ---
+        # Start essential background tasks managed by the engine, like the event bus
+        # Assuming engine.start() primarily starts background processing now, not the main simulation loop
+        await engine_instance.start() # Start event bus etc. (Scenario loading is separate)
 
+        # Store the initialized engine instance in FastAPI's state
+        app.state.engine = engine_instance
+        logger.info("Core Engine initialized and ready.")
 
-        # --- Placeholder for Full Engine Initialization ---
-        # You might initialize the full Engine here if it orchestrates everything
-        # from ..core.engine import Engine
-        # Create engine, passing initialized clients if needed, or let Engine init them
-        # app.state.app_state["engine"] = Engine(settings=settings,
-        #                                       llm_client=app.state.app_state.get("llm_client"),
-        #                                       kg_client=app.state.app_state.get("kg_client"))
-        # logger.info("Initialized Core Engine.")
-        # --- End Engine Placeholder ---
-
+        # --- Optional: Load a default scenario on startup ---
+        # default_scenario = engine_instance.settings.default_scenario # Requires adding default_scenario to EngineSettings
+        # if default_scenario:
+        #     logger.info(f"Loading default scenario '{default_scenario}' on startup...")
+        #     load_success = await engine_instance.load_scenario(default_scenario)
+        #     if not load_success:
+        #         logger.error(f"Failed to load default scenario '{default_scenario}'.")
+        #         # Decide if this is fatal - perhaps raise an error or just warn
+        # --- End Optional Default Scenario ---
 
     except Exception as e:
-         logger.exception(f"FATAL: Failed to initialize resources during startup: {e}")
-         # Raise error to prevent FastAPI from starting with incomplete resources
-         raise RuntimeError("Failed to initialize resources.") from e
+         # Log extensively if engine initialization fails, as the app is likely unusable
+         logger.exception(f"FATAL: Failed to initialize Engine during startup: {e}")
+         # Raise the error to prevent FastAPI from proceeding with a broken state
+         raise RuntimeError("Failed to initialize Core Engine.") from e
 
-    yield # API is ready to serve requests after this point
+    # --- Lifespan yield ---
+    # Control is yielded back to FastAPI here; the application runs and serves requests
+    yield
+    # --- End Lifespan yield ---
 
     # --- Code to run on shutdown ---
-    logger.info("Shutting down resources...")
+    # This code executes after FastAPI receives a shutdown signal (e.g., Ctrl+C)
+    logger.info("Shutting down Engine and resources...")
     print("INFO:     Closing Context-Engine API lifespan...")
 
-    # Close LLM Client
-    llm_client: Optional[BaseLLMClient] = app.state.app_state.get("llm_client")
-    if llm_client:
+    # Retrieve the engine instance from app.state
+    engine_to_stop: Optional[Engine] = getattr(app.state, 'engine', None)
+    if engine_to_stop:
         try:
-            await llm_client.close()
-            logger.info("LLM Client closed.")
-        except Exception as llm_e:
-             logger.exception(f"Error closing LLM Client: {llm_e}")
+            # Call the engine's stop method, which should handle shutting down
+            # its components (LLM client, KG client, EventBus, etc.)
+            await engine_to_stop.stop()
+            logger.info("Engine stop() method completed.")
+        except Exception as e:
+            logger.exception(f"Error during Engine stop(): {e}")
+    else:
+        logger.warning("Engine instance not found in app state during shutdown.")
 
-    # Close KG Client (Example)
-    # kg_client = app.state.app_state.get("kg_client")
-    # if kg_client and hasattr(kg_client, 'close'): # Check if close method exists
-    #      try:
-    #          await kg_client.close() # Assuming an async close method
-    #          logger.info("KG Client closed.")
-    #      except Exception as kg_e:
-    #           logger.exception(f"Error closing KG Client: {kg_e}")
-
-    # Stop Engine (Example)
-    # engine = app.state.app_state.get("engine")
-    # if engine:
-    #      try:
-    #          await engine.stop()
-    #          logger.info("Core Engine stopped.")
-    #      except Exception as engine_e:
-    #           logger.exception(f"Error stopping Core Engine: {engine_e}")
+    logger.info("Context-Engine API lifespan finished.")
 
 
-    logger.info("Resources shut down.")
-    # Clear the state holder
-    if hasattr(app, "state") and hasattr(app.state, "app_state"):
-        app.state.app_state.clear()
-
-
-# Create FastAPI app instance with lifespan manager
+# Create FastAPI app instance, passing the lifespan manager
 app = FastAPI(
     title="Context-Engine API",
     description="API for interacting with the Context-Engine for KG+LLM experiments.",
-    version="0.1.0", # Should match pyproject.toml
-    lifespan=lifespan # Use the lifespan context manager
+    version="0.1.0", # Should ideally match pyproject.toml version
+    lifespan=lifespan # Register the lifespan context manager
 )
 
 # --- API Endpoints ---
 
 @app.get("/health", response_model=HealthResponse, tags=["Status"])
-async def health_check():
-    """Check if the API server is running."""
-    return HealthResponse(status="OK")
+async def health_check(request: Request):
+    """
+    Check if the API server is running and the core Engine is initialized.
+    Returns 503 Service Unavailable if the engine is not ready.
+    """
+    engine = getattr(request.app.state, 'engine', None)
+    # Check if engine exists and potentially if it's considered "running"
+    if engine and engine._is_running: # Check internal flag set by engine.start()
+        return HealthResponse(status="OK: Engine Initialized and Running")
+    elif engine:
+        return HealthResponse(status="OK: Engine Initialized but Not Running") # Or potentially an error state
+    else:
+        # Use 503 Service Unavailable if engine isn't initialized during startup
+        raise HTTPException(status_code=503, detail="Engine not available or not initialized")
+
 
 # Include routers from endpoint modules
-# This import should now work without circular dependency issues
+# This imports the router defined in context_engine/api/endpoints/command.py
 app.include_router(command.router, prefix="/api/v1", tags=["Commands"])
+# Add other routers here later (e.g., for state inspection, scenario management)
 
-# --- Dependency Function MOVED to dependencies.py ---
+
+# --- Dependency Function Definitions are now in dependencies.py ---
+# Ensure dependencies.py imports Engine and uses request.app.state.engine
 
 
 # --- Main Execution Block (for running directly with uvicorn) ---
+# This allows running the API server directly using `python context_engine/api/main.py`
 if __name__ == "__main__":
     import uvicorn
-    # load_config also sets up logging
-    settings = load_config()
+
+    # Load configuration primarily to get settings needed by uvicorn itself (like log level)
+    # The Engine instance will load its own config when created in the lifespan
+    # Logging setup should be handled by the first call to load_config() inside Engine init
+    try:
+        settings = load_config() # Ensures logging is configured before uvicorn starts potentially logging
+        log_level = settings.log_level.lower()
+    except Exception:
+        log_level = "info" # Fallback log level if config fails early
+        logging.basicConfig(level=log_level.upper()) # Basic fallback logging
+        logger.error("Failed to load settings for Uvicorn config, using default log level 'info'.")
+
 
     # Run uvicorn programmatically
     uvicorn.run(
-        "context_engine.api.main:app", # Path to the FastAPI app object
-        host="127.0.0.1", # Listen on localhost
-        port=8000,        # Standard port
-        reload=True,      # Enable auto-reload for development
-        log_level=settings.log_level.lower() # Pass log level to uvicorn
+        "context_engine.api.main:app", # The import string for the FastAPI app object
+        host="127.0.0.1",              # Listen only on localhost
+        port=8000,                     # Standard development port
+        reload=True,                   # Enable auto-reload on code changes (requires 'watchfiles')
+        log_level=log_level            # Set uvicorn's logging level from config
     )
