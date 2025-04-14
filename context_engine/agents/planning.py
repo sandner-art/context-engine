@@ -5,7 +5,7 @@ import json # For parsing structured LLM output
 import re # Import regular expressions
 import time # Import time for passing to template context
 from typing import Dict, Any, Optional
-import httpx
+import httpx # <--- ADDED THIS IMPORT
 
 # Import necessary components from the project
 from context_engine.llm.base import BaseLLMClient, LLMResponse
