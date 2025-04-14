@@ -1,25 +1,23 @@
 # context_engine/config_loader.py
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from pydantic import Field, DirectoryPath, FilePath, SecretStr, validator # Added validator for potential use
+from pydantic import Field, DirectoryPath, FilePath, SecretStr # Removed validator import as it wasn't used
 from typing import Optional, Literal
 import logging
-import logging.config # Import needed for dictConfig
-import yaml # Import needed to load logging config from YAML
+import logging.config
+import yaml
 from pathlib import Path
 
 # Define project root correctly relative to this file's location
-# If this file is context_engine/config_loader.py, then .parent.parent is the repo root
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 class LLMSettings(BaseSettings):
     """Configuration specific to LLM interactions."""
     openai_api_key: Optional[SecretStr] = Field(None, validation_alias='OPENAI_API_KEY')
     anthropic_api_key: Optional[SecretStr] = Field(None, validation_alias='ANTHROPIC_API_KEY')
-    default_model_name: str = "tinyllama"
+    default_model_name: str = "mistral" # Default value set here
     default_temperature: float = 0.7
     local_model_path: Optional[DirectoryPath] = None
-    # Allow loading from .env file located in the project root
     model_config = SettingsConfigDict(env_file=PROJECT_ROOT / '.env', extra='ignore')
 
 class KGSettings(BaseSettings):
@@ -28,7 +26,6 @@ class KGSettings(BaseSettings):
     neo4j_uri: Optional[str] = Field(None, validation_alias='NEO4J_URI')
     neo4j_user: Optional[str] = Field("neo4j", validation_alias='NEO4J_USER')
     neo4j_password: Optional[SecretStr] = Field(None, validation_alias='NEO4J_PASSWORD')
-    # Allow loading from .env file located in the project root
     model_config = SettingsConfigDict(env_file=PROJECT_ROOT / '.env', extra='ignore')
 
 class EngineSettings(BaseSettings):
@@ -40,19 +37,6 @@ class EngineSettings(BaseSettings):
 
     llm: LLMSettings = LLMSettings()
     kg: KGSettings = KGSettings()
-
-    # --- Optional: Validator to clean log_level ---
-    # Although pydantic-settings usually handles this, you can add explicit cleaning
-    # @validator('log_level', pre=True) # Use pre=True to clean before standard validation
-    # def clean_log_level_string(cls, v):
-    #     if isinstance(v, str):
-    #         # Strip whitespace, take only part before #, strip again, uppercase
-    #         cleaned = v.strip().split('#')[0].strip().upper()
-    #         # Optional: Check if it's a valid level name
-    #         # if cleaned not in logging._nameToLevel:
-    #         #     raise ValueError(f"Invalid log level: {cleaned}")
-    #         return cleaned
-    #     return v # Return original if not a string
 
     model_config = SettingsConfigDict(
         env_file=PROJECT_ROOT / '.env', # Path to .env file in project root
@@ -67,48 +51,47 @@ def setup_logging(config: EngineSettings):
     """Configures logging based on the loaded settings."""
     global _logging_configured
     if _logging_configured:
-        # Use logging instead of print once configured (or potentially before if needed)
         logging.debug("Logging already configured.")
         return
 
-    # Use basic config temporarily for setup issues if needed
     initial_log_level = config.log_level.strip().upper() # Get intended level early
+    logger_setup = logging.getLogger('config_loader.setup') # Dedicated logger for setup
 
     try:
         if config.logging_config_path.is_file():
-            print(f"DEBUG: Found logging config file: {config.logging_config_path}") # Debug print
+            logger_setup.debug(f"Found logging config file: {config.logging_config_path}")
             with open(config.logging_config_path, 'rt') as f:
                 log_config_dict = yaml.safe_load(f.read())
 
-            # --- THIS IS THE CRITICAL PART ---
-            effective_log_level = initial_log_level # Use the cleaned value
-            # --- Add Debug Print ---
-            # Print BEFORE attempting to use the value in dictConfig
-            print(f"DEBUG: Attempting to set root logger level to: '{effective_log_level}' (type: {type(effective_log_level)})")
-            # --- End Debug Print ---
+            effective_log_level = initial_log_level
+            logger_setup.debug(f"Attempting to set root logger level to: '{effective_log_level}'")
 
             if 'root' in log_config_dict and 'level' in log_config_dict['root']:
-                 # Ensure it's a valid level name before assignment (optional but safe)
                  if effective_log_level not in logging._nameToLevel:
-                     raise ValueError(f"Invalid log level name provided: '{effective_log_level}'")
-                 log_config_dict['root']['level'] = effective_log_level # Use cleaned value
+                     # Log error but try to proceed with default from YAML
+                     logger_setup.error(f"Invalid log level name '{effective_log_level}' provided via env/config. Using level from logging.yaml.")
+                     # Keep the level defined in the YAML file instead of raising Error
+                     # log_config_dict['root']['level'] = effective_log_level # Don't override
+                 else:
+                     log_config_dict['root']['level'] = effective_log_level # Override with valid level
+                     logger_setup.debug(f"Overriding root logger level in YAML config with '{effective_log_level}'.")
             else:
-                 print("DEBUG: 'root' or 'level' key not found in root logger config in YAML. Cannot override.")
-
+                 logger_setup.warning("'root' or 'level' key not found in root logger config in YAML. Cannot override level.")
 
             logging.config.dictConfig(log_config_dict)
-            # Use logging now that it *should* be configured
-            logging.info(f"Logging configured from file: {config.logging_config_path} with effective root level: {effective_log_level}")
+            # Use standard logging now
+            final_root_level = logging.getLogger().getEffectiveLevel()
+            logging.info(f"Logging configured from file: {config.logging_config_path}. Effective root level: {logging.getLevelName(final_root_level)}")
         else:
             # Fallback basic configuration if YAML not found
-            print(f"DEBUG: Logging configuration file not found at {config.logging_config_path}.") # Debug print
-            logging.basicConfig(level=initial_log_level, # Use cleaned level
+            logger_setup.warning(f"Logging configuration file not found at {config.logging_config_path}.")
+            logging.basicConfig(level=initial_log_level,
                                 format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
             logging.warning(f"Using basicConfig with level {initial_log_level}.")
 
         _logging_configured = True
     except Exception as e:
-        # Fallback if YAML loading/parsing fails or level is invalid
+        # Fallback if YAML loading/parsing fails
         logging.basicConfig(level=logging.INFO) # Use a safe default like INFO
         # Log the exception that occurred during setup
         logging.exception(f"ERROR configuring logging from {config.logging_config_path}. Falling back to basicConfig(level=INFO). Error details:")
@@ -117,71 +100,79 @@ def setup_logging(config: EngineSettings):
 # --- Function to load configuration (Calls setup_logging) ---
 _cached_settings: Optional[EngineSettings] = None
 
-def load_config() -> EngineSettings:
-    """Loads the engine configuration and sets up logging."""
+def load_config(force_reload: bool = False) -> EngineSettings: # Added force_reload parameter
+    """
+    Loads the engine configuration and sets up logging.
+
+    Args:
+        force_reload: If True, bypasses the cache and reloads settings
+                      from defaults, .env, and environment variables.
+
+    Returns:
+        The loaded EngineSettings object.
+    """
     global _cached_settings
-    if _cached_settings is None:
-        try:
-            # Load settings first
-            settings = EngineSettings()
+    # Use cache only if force_reload is False and cache exists
+    if not force_reload and _cached_settings is not None:
+        # Ensure logging is set up even when returning cached settings
+        if not _logging_configured:
+             setup_logging(_cached_settings)
+        return _cached_settings
 
-            # Set up logging using the loaded settings
-            # Make sure setup_logging is robust enough not to crash here
-            setup_logging(settings)
-
-            _cached_settings = settings
-            # Log this message AFTER setup_logging is called
-            logging.info("Configuration loaded successfully.")
-        except Exception as e:
-             # Use basic config if settings load fails before proper logging setup
-             # setup_logging should handle its own errors and fallback now
-            if not _logging_configured:
-                 logging.basicConfig(level=logging.WARNING) # Minimal fallback
-            logging.exception(f"CRITICAL Error loading configuration object: {e}")
-            raise # Re-raise the exception causing loading failure
-    return _cached_settings
-
-# --- Example Usage (Now uses configured logging) ---
-if __name__ == "__main__":
-    # No need for basicConfig here anymore, load_config handles it
-
-    # Create a dummy .env file for testing if it doesn't exist
-    # This part might not be needed if your actual .env file exists
-    env_path = PROJECT_ROOT / '.env'
-    if not env_path.exists():
-         print("Creating dummy .env file for testing...")
-         with open(env_path, "w") as f:
-             f.write("# Dummy .env for testing config_loader.py\n")
-             f.write("OPENAI_API_KEY=sk-dummykeyfromdotenv\n")
-             f.write("KG_TYPE=memory\n")
-             f.write("# LOG_LEVEL=DEBUG # Example override\n")
-             f.write("ENGINE__LLM__DEFAULT_MODEL_NAME=gpt-4-dummy\n")
-
+    # --- Reloading logic ---
+    logger_load = logging.getLogger('config_loader.load') # Dedicated logger
+    if force_reload:
+         logger_load.debug("Forcing configuration reload (bypassing cache).")
     try:
-        # This call now loads settings AND configures logging
-        settings = load_config()
+        # Load settings (this reads defaults, .env, env vars according to pydantic-settings)
+        settings = EngineSettings()
 
-        # Example log messages at different levels
-        # These will now use the handler/formatter/level set up by setup_logging
-        logging.debug("This is a debug message (from main block).")
-        logging.info("This is an info message (from main block).")
-        logging.warning("This is a warning message (from main block).")
-        logging.error("This is an error message (from main block).")
+        # Set up logging using the newly loaded settings
+        # Pass the new settings object, don't rely on cache here
+        setup_logging(settings) # setup_logging prevents duplicate setup internally
 
-        print("\n--- Loaded Configuration (from main block) ---")
-        print(f"Log Level: {settings.log_level}") # Display the raw value from settings
-        print(f"Prompt Dir: {settings.prompt_template_dir}")
-        print(f"Scenario Dir: {settings.scenario_dir}")
-        print("\n--- LLM Settings ---")
-        print(f"Default Model: {settings.llm.default_model_name}")
-        print(f"OpenAI Key: {settings.llm.openai_api_key.get_secret_value() if settings.llm.openai_api_key else 'Not Set'}")
-        print("\n--- KG Settings ---")
-        print(f"KG Type: {settings.kg.type}")
-        print(f"Neo4j URI: {settings.kg.neo4j_uri or 'Not Set'}")
-        print("--------------------------")
+        _cached_settings = settings # Update cache
+        logging.info(f"Configuration loaded{' or reloaded' if force_reload else ''}. LLM Default: {settings.llm.default_model_name}")
+        return settings
 
     except Exception as e:
-        # Error should have been logged by load_config
-        print(f"\n--- Main execution failed due to configuration or logging setup error ---")
-        # Optionally print exception e again if needed for clarity in __main__
-        # print(f"Exception details: {e}")
+         # Use basic config if settings load fails before proper logging setup
+         if not _logging_configured:
+             logging.basicConfig(level=logging.WARNING) # Minimal fallback
+         logging.exception(f"CRITICAL Error loading configuration object: {e}")
+         raise # Re-raise the exception causing loading failure
+
+# --- Example Usage ---
+if __name__ == "__main__":
+    # Run 1: Load normally (uses cache if available after first run)
+    print("\n--- First Load ---")
+    try:
+        settings1 = load_config()
+        logging.info(f"First load successful. Log Level: {settings1.log_level}, LLM Model: {settings1.llm.default_model_name}")
+        logging.debug("Debug message after first load.")
+    except Exception as e:
+        print(f"First load failed: {e}")
+
+    # Run 2: Force reload (bypasses cache, re-reads .env)
+    print("\n--- Second Load (Forced Reload) ---")
+    # Ensure .env exists for test
+    env_path = PROJECT_ROOT / '.env'
+    if not env_path.exists(): print("Warning: .env file missing for reload test.")
+    try:
+        settings2 = load_config(force_reload=True)
+        logging.info(f"Forced reload successful. Log Level: {settings2.log_level}, LLM Model: {settings2.llm.default_model_name}")
+        logging.debug("Debug message after forced reload.")
+    except Exception as e:
+        print(f"Forced reload failed: {e}")
+
+    # Run 3: Load again (should use cache populated by run 2)
+    print("\n--- Third Load (Should use cache) ---")
+    try:
+        settings3 = load_config()
+        logging.info(f"Third load successful. Log Level: {settings3.log_level}, LLM Model: {settings3.llm.default_model_name}")
+    except Exception as e:
+        print(f"Third load failed: {e}")
+
+    # Verify cache behavior (optional)
+    if 'settings1' in locals() and 'settings3' in locals():
+         print(f"\nSettings object identity check (1 vs 3): {settings1 is settings3}") # Should be True if caching worked
