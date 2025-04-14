@@ -280,7 +280,15 @@ if __name__ == "__main__":
         _edges = { ("player", "start_room", 0): {"relation_type": "LOCATED_IN"}, ("npc_goblin", "start_room", 0): {"relation_type": "LOCATED_IN"} }
         _memories: Dict[NodeID, Dict] = {}
         async def find_nodes(self, conditions: Dict[str, Any]) -> List[NodeID]: logger.debug(f"[MockKG] find_nodes: {conditions}"); results = [nid for nid, data in self._nodes.items() if all(data.get(k) == v for k,v in conditions.items())]; return results
-        async def get_node(self, node_id: NodeID) -> Optional[NodeData]: logger.debug(f"[MockKG] get_node: {node_id}"); return self._nodes.get(node_id)
+        async def get_node(self, node_id: NodeID) -> Optional[NodeData]:
+            logger.debug(f"[MockKG] get_node: {node_id}")
+            # Retrieve the data first
+            node_data = self._nodes.get(node_id)
+            # THEN check if it exists and return a copy
+            if node_data:
+                return node_data.copy()
+            else:
+                return None # Return None if node doesn't exist
         async def find_edges(self, conditions: Dict[str, Any]) -> List[EdgeID]: logger.debug(f"[MockKG] find_edges: {conditions}"); u_match=conditions.get("u"); v_match=conditions.get("v"); r_type=conditions.get("relation_type"); data_conds={k:v for k,v in conditions.items() if k not in ['u','v','relation_type']}; results=[(u,v,k) for (u,v,k),d in self._edges.items() if (u_match is None or u==u_match) and (v_match is None or v==v_match) and (r_type is None or d.get("relation_type")==r_type) and all(d.get(dk)==dv for dk,dv in data_conds.items())]; return results
         async def update_node(self, node_id: NodeID, data: NodeData, **kwargs) -> None: logger.info(f"[MockKG] update_node: {node_id} with {data}"); node = self._nodes.get(node_id); node.update(data) if node else None
         async def remove_edge(self, u: NodeID, v: NodeID, key: Optional[Any] = None) -> None: edge_key = (u, v, key if key is not None else 0); logger.info(f"[MockKG] remove_edge: {edge_key}"); self._edges.pop(edge_key, None)
@@ -302,10 +310,12 @@ if __name__ == "__main__":
         """Runs the agent manager test using the real OllamaClient."""
         logging.basicConfig(level=logging.DEBUG)
         logger_main = logging.getLogger(__name__)
-
+        logger_main.info(f"Using LLM Client: {type(llm_client)}")
+            # ADD THIS LINE: Log the default model configured for the client
+        logger_main.info(f"Default LLM Model from Settings: {llm_client.default_model}")
         # Initialize Settings
         try:
-            settings = EngineSettings(llm=LLMSettings(default_model_name="llava"))
+            settings = EngineSettings(llm=LLMSettings(default_model_name="mistral"))
         except Exception as config_e:
             logger_main.exception(f"TEST FAILED: Could not load/create settings: {config_e}")
             return

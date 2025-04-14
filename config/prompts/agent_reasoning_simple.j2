@@ -1,3 +1,4 @@
+```jinja2
 {# config/prompts/agent_reasoning_simple.j2 #}
 You are simulating the character {{ agent.name | default(agent.node_id) }} ({{ agent.type | default("being") }}).
 Mood: {{ agent.mood | default("neutral") }}
@@ -5,32 +6,88 @@ State: {{ agent.current_state | default("unknown") }}
 Goals:{% for goal in agent.goals %}
 - {{ goal }}{% else %} None{% endfor %}
 
-Location: {{ location.name | default(location.node_id) }} ({{ location.description | default("No description.") }})
-{# TODO: Add Nearby Entities: characters=[...], items=[...] #}
-
-{% if recent_memories %}Recent Memories:{% for mem in recent_memories %}
-- {{ mem.event_type }}: {{ mem.content }} ({{ (time.time() - mem.timestamp) | round(0) }}s ago){% endfor %}
+{# --- Location and Contents --- #}
+{% if location %}
+Location: {{ location.name | default(location.node_id) }}
+Description: {{ location.description | default("No description.") }}
+{% if location.characters %}Characters nearby: {% for char in location.characters %}{{ char.name | default(char.node_id) }}{% if not loop.last %}, {% endif %}{% endfor %}.{% endif %}
+{% if location['items'] %}Items nearby: {% for item in location['items'] %}{{ item.name | default(item.node_id) }}{% if not loop.last %}, {% endif %}{% endfor %}.{% endif %}
+{% if location.exits %}Exits:{% for direction, dest_id in location.exits.items() %} {{ direction }}{% if not loop.last %},{% endif %}{% endfor %}. Valid directions for MOVE are ONLY these exits.{% else %} There are no obvious exits.{% endif %}
+{% else %}
+Your location is unknown.
 {% endif %}
+{# --- End Location --- #}
+
+{# --- Memories --- #}
+{# Display most recent memories first #}
+{% if recent_memories %}Recent Memories:{% for mem in recent_memories %}
+- ({{ (time.time() - mem.timestamp) | round(0) | int }}s ago) {{ mem.event_type }}: {{ mem.content | tojson }}{% endfor %} {# Use tojson for potentially complex content dict #}
+{% endif %}
+{# Optional: Display memories involving player separately if useful #}
+{# {% if memories_with_player %}Recent interactions involving 'player':{% for mem in memories_with_player %}
+- ({{ (time.time() - mem.timestamp) | round(0) | int }}s ago) {{ mem.event_type }}: {{ mem.content | tojson }}{% endfor %}
+{% endif %} #}
+{# --- End Memories --- #}
 
 Available Actions: {{ available_actions | join(', ') }}
 
-Considering your current state, mood, goals, memories, and location, determine the single best action to take next from the Available Actions list.
+Considering your current state, mood, goals, memories, location, and nearby entities/exits, determine the single best action to take next from the Available Actions list.
 
-Provide your response ONLY as a valid JSON object enclosed in triple backticks (```json ... ```), with the following structure:
+Provide your response ONLY as a valid JSON object enclosed in triple backticks (```json ... ```), matching this structure EXACTLY:
 {
-  "reasoning": "Concise explanation for choosing this action based ONLY on the provided context (goals, mood, state, memories, location).",
-  "action": "ONE_OF_AVAILABLE_ACTIONS",
+  "reasoning": "CONCISE explanation for choosing this action based ONLY on the provided context (goals, mood, state, memories, location, nearby entities, exits).",
+  "action": "CHOSEN_ACTION", # MUST be one of {{ available_actions | join(', ') }}
   "parameters": {
-    "param_name": "value" # Include ONLY if required by the action (e.g., "message" for SPEAK, "direction" for MOVE). Leave empty {} if no parameters needed.
+    # Include "message": "..." ONLY if action is SPEAK.
+    # Include "direction": "..." ONLY if action is MOVE. Value MUST be one of the listed Exits: {{ location.exits.keys() | join(', ') if location and location.exits else 'None' }}.
+    # Include "target_id": "..." ONLY if action is EXAMINE/PICKUP/USE (target node_id from nearby characters/items).
+    # Leave as {} empty object if the action takes no parameters (like WAIT).
   }
 }
 
-Example valid response format:
+Example for SPEAK:
 ```json
 {
-  "reasoning": "I am grumpy and my goal is to guard the chest. Someone is nearby. I should warn them.",
+  "reasoning": "The player is here and my goal is to guard the chest.",
   "action": "SPEAK",
   "parameters": {
-    "message": "Get away from chest!"
+    "message": "Halt! State your business!"
   }
 }
+```
+Example for MOVE (assuming 'north' is a valid exit):
+```json
+{
+  "reasoning": "I want to explore, and north is the only valid exit direction.",
+  "action": "MOVE",
+  "parameters": {
+    "direction": "north"
+  }
+}
+```
+Example for WAIT:
+```json
+{
+  "reasoning": "I am guarding and should remain vigilant here. Waiting seems safest.",
+  "action": "WAIT",
+  "parameters": {}
+}
+```
+
+Your JSON response:
+```json
+
+```
+
+{# Jinja Filters Used:
+   default(value): Provides a fallback if a variable is undefined or None.
+   join(', '): Joins list elements with a comma and space.
+   tojson: Converts a Python object (like memory content dict) into a JSON string representation.
+   round(0): Rounds the timestamp difference.
+   int: Converts the rounded float to an integer for cleaner display.
+   keys(): Gets the keys (exit directions) from the exits dictionary.
+#}
+{# Time module needs to be passed in context dictionary for timestamp calculation #}
+
+```
+
