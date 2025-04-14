@@ -305,7 +305,7 @@ if __name__ == "__main__":
 
         # Initialize Settings
         try:
-            settings = EngineSettings(llm=LLMSettings(default_model_name="tinyllama"))
+            settings = EngineSettings(llm=LLMSettings(default_model_name="llava"))
         except Exception as config_e:
             logger_main.exception(f"TEST FAILED: Could not load/create settings: {config_e}")
             return

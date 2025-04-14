@@ -1,47 +1,36 @@
 {# config/prompts/agent_reasoning_simple.j2 #}
-You are simulating the character {{ agent.name | default(agent.node_id) }}, a {{ agent.type | default("being") }}.
-Your current state is '{{ agent.current_state | default("unknown") }}' and your mood is '{{ agent.mood | default("neutral") }}'.
-Your current goals are:
-{%- for goal in agent.goals %}
-- {{ goal }}
-{%- else %}
-- You have no specific goals right now.
-{%- endfor %}
+You are simulating the character {{ agent.name | default(agent.node_id) }} ({{ agent.type | default("being") }}).
+Mood: {{ agent.mood | default("neutral") }}
+State: {{ agent.current_state | default("unknown") }}
+Goals:{% for goal in agent.goals %}
+- {{ goal }}{% else %} None{% endfor %}
 
-You are currently in {{ location.name | default(location.node_id) }}.
-Description: {{ location.description | default("No description available.") }}
-{# TODO: Add details about other characters/items here later #}
+Location: {{ location.name | default(location.node_id) }} ({{ location.description | default("No description.") }})
+{# TODO: Add Nearby Entities: characters=[...], items=[...] #}
 
-{# --- ADD MEMORIES --- #}
-{% if memories_with_player %}
-Recent interactions involving 'player':
-  {%- for mem in memories_with_player %}
-  - ({{ loop.index }}) {{ mem.event_type }}: {{ mem.content }} {# Adjust how content is displayed #}
-  {%- endfor %}
+{% if recent_memories %}Recent Memories:{% for mem in recent_memories %}
+- {{ mem.event_type }}: {{ mem.content }} ({{ (time.time() - mem.timestamp) | round(0) }}s ago){% endfor %}
 {% endif %}
-{% if recent_memories %}
-Other recent memories:
-  {%- for mem in recent_memories %}
-  - ({{ loop.index }}) {{ mem.event_type }}: {{ mem.content }} {# Adjust how content is displayed #}
-  {%- endfor %}
-{% endif %}
-{# --- END MEMORIES --- #}
 
-Available basic actions: {{ available_actions | join(', ') }}
+Available Actions: {{ available_actions | join(', ') }}
 
-Considering your personality (currently {{ agent.mood }}), your goals, your memories, and the situation, what is your *single* most logical next action?
-Think step-by-step about your reasoning first.
-Then, provide your chosen action and any necessary parameters (like a message if speaking, or a direction if moving) in a JSON format like this:
+Considering your current state, mood, goals, memories, and location, determine the single best action to take next from the Available Actions list.
+
+Provide your response ONLY as a valid JSON object enclosed in triple backticks (```json ... ```), with the following structure:
 {
-  "reasoning": "Briefly explain why you chose this action based on goals/mood/situation/memory.",
-  "action": "CHOSEN_ACTION_TYPE",
-  "parameters": { ... }
+  "reasoning": "Concise explanation for choosing this action based ONLY on the provided context (goals, mood, state, memories, location).",
+  "action": "ONE_OF_AVAILABLE_ACTIONS",
+  "parameters": {
+    "param_name": "value" # Include ONLY if required by the action (e.g., "message" for SPEAK, "direction" for MOVE). Leave empty {} if no parameters needed.
+  }
 }
 
-Your JSON response:
+Example valid response format:
 ```json
 {
-  "reasoning": "...",
-  "action": "...",
-  "parameters": { ... }
+  "reasoning": "I am grumpy and my goal is to guard the chest. Someone is nearby. I should warn them.",
+  "action": "SPEAK",
+  "parameters": {
+    "message": "Get away from chest!"
+  }
 }
