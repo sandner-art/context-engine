@@ -143,16 +143,39 @@ class MemoryKnowledgeGraph(BaseKnowledgeGraph):
         return results
 
     async def find_edges(self, conditions: Dict[str, Any]) -> List[EdgeID]:
-        """Find edges matching all key-value pairs in conditions."""
+        """
+        Find edges matching specific conditions.
+        Conditions can include 'u', 'v' for source/target nodes,
+        and key-value pairs for edge data attributes.
+        """
         results = []
+        u_match = conditions.get("u")
+        v_match = conditions.get("v")
+        # Separate data conditions from u/v specifiers
+        data_conditions = {k: v for k, v in conditions.items() if k not in ["u", "v"]}
+
         for u, v, key, data in self._graph.edges(data=True, keys=True):
+            # Check node conditions first
+            if u_match is not None and u != u_match:
+                continue
+            if v_match is not None and v != v_match:
+                continue
+
+            # Check data conditions
             match = True
-            for c_key, c_value in conditions.items():
-                if data.get(c_key) != c_value:
-                    match = False
-                    break
+            if data_conditions: # Only check data if conditions were provided
+                if data is None: # Edge might have no data
+                     match = False
+                else:
+                    for c_key, c_value in data_conditions.items():
+                        if data.get(c_key) != c_value:
+                            match = False
+                            break
+            # If all conditions match, add the edge identifier to results
             if match:
-                results.append((u, v, key))
+                results.append((u, v, key)) # EdgeID is tuple (u, v, key)
+
+        logger.debug(f"find_edges with conditions {conditions} found {len(results)} results.")
         return results
 
     async def clear(self) -> None:

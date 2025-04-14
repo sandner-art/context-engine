@@ -41,17 +41,18 @@ async def lifespan(app: FastAPI):
 
     engine_instance: Optional[Engine] = None # Define variable scope
     try:
-        # Initialize the *single* Engine instance for the application lifetime
-        # The Engine's __init__ handles loading config, KG, LLM initialization
-        engine_instance = Engine() # Engine() calls load_config() internally now
-
-        # Start essential background tasks managed by the engine, like the event bus
-        # Assuming engine.start() primarily starts background processing now, not the main simulation loop
-        await engine_instance.start() # Start event bus etc. (Scenario loading is separate)
-
-        # Store the initialized engine instance in FastAPI's state
+        engine_instance = Engine()
+        await engine_instance.event_bus.start()
         app.state.engine = engine_instance
         logger.info("Core Engine initialized and ready.")
+
+        # --- ADD SCENARIO LOAD FOR TESTING ---
+        scenario_to_load = "simple_adventure" # Or get from config
+        logger.info(f"Attempting to load '{scenario_to_load}' for API testing...")
+        load_success = await engine_instance.load_scenario(scenario_to_load)
+        if not load_success:
+             logger.error(f"API TEST: Failed to load scenario '{scenario_to_load}'. 'Look' command may fail.")
+        # --- END SCENARIO LOAD ---
 
         # --- Optional: Load a default scenario on startup ---
         # default_scenario = engine_instance.settings.default_scenario # Requires adding default_scenario to EngineSettings
