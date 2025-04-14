@@ -10,21 +10,32 @@ Your current goals are:
 
 You are currently in {{ location.name | default(location.node_id) }}.
 Description: {{ location.description | default("No description available.") }}
-{# Add details about other characters/items here later #}
+{# TODO: Add details about other characters/items here later #}
+
+{# --- ADD MEMORIES --- #}
+{% if memories_with_player %}
+Recent interactions involving 'player':
+  {%- for mem in memories_with_player %}
+  - ({{ loop.index }}) {{ mem.event_type }}: {{ mem.content }} {# Adjust how content is displayed #}
+  {%- endfor %}
+{% endif %}
+{% if recent_memories %}
+Other recent memories:
+  {%- for mem in recent_memories %}
+  - ({{ loop.index }}) {{ mem.event_type }}: {{ mem.content }} {# Adjust how content is displayed #}
+  {%- endfor %}
+{% endif %}
+{# --- END MEMORIES --- #}
 
 Available basic actions: {{ available_actions | join(', ') }}
 
-Considering your personality (currently {{ agent.mood }}), your goals, and the situation, what is your *single* most logical next action?
+Considering your personality (currently {{ agent.mood }}), your goals, your memories, and the situation, what is your *single* most logical next action?
 Think step-by-step about your reasoning first.
 Then, provide your chosen action and any necessary parameters (like a message if speaking, or a direction if moving) in a JSON format like this:
 {
-  "reasoning": "Briefly explain why you chose this action based on goals/mood/situation.",
+  "reasoning": "Briefly explain why you chose this action based on goals/mood/situation/memory.",
   "action": "CHOSEN_ACTION_TYPE",
-  "parameters": {
-    "param_name_1": "value1",
-    "param_name_2": "value2"
-    /* Add parameters needed for the action, e.g., "message": "What?", "direction": "north" */
-  }
+  "parameters": { ... }
 }
 
 Your JSON response:
