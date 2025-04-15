@@ -29,7 +29,7 @@ nodes:
     data:
       name: "Starting Room"
       description: "A plain stone room. It feels damp. A small chest sits in one corner. A grumpy goblin eyes you suspiciously." # Updated description
-      exits: {"north": "corridor_1"}
+      # exits: {"north": "corridor_1"}
 
   # Item in Chest
   - node_id: chest_01
@@ -56,7 +56,7 @@ nodes:
     data:
       name: "Stone Corridor"
       description: "A narrow corridor stretches north."
-      exits: {"south": "start_room"}
+      # exits: {"south": "start_room"}
 
 edges:
   # Player location
@@ -65,34 +65,31 @@ edges:
     type: LOCATED_IN
     data: {}
 
-  # --- ADD NPC Location ---
+  # NPC Location
   - u: npc_goblin
     v: start_room
     type: LOCATED_IN
     data: {}
-  # --- END NPC Location ---
 
   # Item locations
   - u: chest_01
     v: start_room
     type: LOCATED_IN
     data: {}
-
-  # --- ADD KEY Location ---
   - u: key_01
     v: start_room
     type: LOCATED_IN
     data: {}
-  # --- END KEY Location ---
 
-  # --- Optional: Add room connection ---
-  # (This might be better handled by game logic reading 'exits' property,
-  #  but can be explicitly added if needed for KG queries)
-  # - u: start_room
-  #   v: corridor_1
-  #   type: CONNECTS_TO
-  #   data: { direction: "north" }
-  # - u: corridor_1
-  #   v: start_room
-  #   type: CONNECTS_TO
-  #   data: { direction: "south" }
+  # --- ADD Location Connections ---
+  - u: start_room
+    v: corridor_1
+    type: CONNECTS_TO
+    data: { direction: "north" } # Store direction as property on edge
+
+  - u: corridor_1
+    v: start_room
+    type: CONNECTS_TO
+    data: { direction: "south" } # Store direction as property on edge
+  # --- END Location Connections ---
+

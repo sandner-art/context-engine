@@ -123,7 +123,7 @@ async def action_speak(
 async def action_move(
      kg: BaseKnowledgeGraph, event_bus: EventBus, agent_id: NodeID, parameters: Dict[str, Any]
 ):
-    """Action: Agent attempts to move in a specified direction."""
+    """Action: Agent attempts to move in a specified direction by finding a CONNECTS_TO edge."""
     direction = parameters.get("direction")
     if not direction or not isinstance(direction, str):
         logger.warning(f"Agent '{agent_id}' MOVE failed: Invalid 'direction'.")
@@ -136,31 +136,48 @@ async def action_move(
         current_location_id = await _get_agent_location_id(kg, agent_id)
         if not current_location_id: raise ValueError("Agent location unknown")
         details["from"] = current_location_id
-        location_data = await kg.get_node(current_location_id)
-        if not location_data: raise ValueError(f"Location node '{current_location_id}' missing")
-        exits = location_data.get("exits", {}); target_location_id = exits.get(direction)
 
-        if not target_location_id:
-             error_msg = f"No exit '{direction}' from {current_location_id}"
-             logger.info(f"Agent '{agent_id}' cannot move: {error_msg}.")
-             # Fail gracefully, success remains False
+        # --- MODIFIED LOGIC: Query for CONNECTS_TO edge ---
+        logger.debug(f"Searching for exit '{direction}' from '{current_location_id}' via CONNECTS_TO edge...")
+        # Use find_edges, expecting (u, v, type, props) for Neo4j
+        # or adapt if using MemoryKG format
+        possible_exits = await kg.find_edges({
+            "u": current_location_id,
+            "relation_type": "CONNECTS_TO",
+            "direction": direction # Match direction property on the edge
+        })
+
+        if not possible_exits:
+            error_msg = f"No exit '{direction}' found from {current_location_id}"
+            logger.info(f"Agent '{agent_id}' cannot move: {error_msg}.")
+            # Fail gracefully, success remains False
         else:
+            # Assume first matching edge is the one to take
+            # Need to handle different return formats from find_edges
+            first_exit = possible_exits[0]
+            target_location_id = None
+            if isinstance(first_exit, tuple):
+                 if len(first_exit) >= 2: # Should have at least u, v
+                      target_location_id = first_exit[1] # The 'v' node is the destination
+
+            if not target_location_id:
+                 # This shouldn't happen if find_edges returns valid tuples
+                 raise ValueError(f"Found exit edge for direction '{direction}', but could not determine target location ID from result: {first_exit}")
+
+            # --- End Modified Logic ---
+
             details["to"] = target_location_id
             if not await kg.has_node(target_location_id):
                  raise ValueError(f"Exit '{direction}' leads to non-existent location '{target_location_id}'")
 
-            # --- Perform move ---
+            # --- Perform move (KG updates remain the same) ---
             logger.debug(f"Agent '{agent_id}' moving from '{current_location_id}' to '{target_location_id}'.")
             old_edge = await _find_specific_edge(kg, agent_id, current_location_id, "LOCATED_IN")
-            if old_edge:
-                 await kg.remove_edge(old_edge[0], old_edge[1], key=old_edge[2])
-                 logger.debug(f"Removed loc edge: {old_edge}")
+            if old_edge: await kg.remove_edge(old_edge[0], old_edge[1], key=old_edge[2]); logger.debug(f"Removed loc edge: {old_edge}")
             else: logger.warning(f"Could not find loc edge for {agent_id} at {current_location_id}.")
 
-            await kg.add_edge(agent_id, target_location_id, data={"relation_type": "LOCATED_IN"})
-            logger.debug(f"Added loc edge: {agent_id} -> {target_location_id}")
-            await kg.update_node(agent_id, {"current_state": "idle"})
-            logger.info(f"Agent '{agent_id}' moved successfully."); success = True
+            await kg.add_edge(agent_id, target_location_id, data={"relation_type": "LOCATED_IN"}); logger.debug(f"Added loc edge: {agent_id} -> {target_location_id}")
+            await kg.update_node(agent_id, {"current_state": "idle"}); logger.info(f"Agent '{agent_id}' moved successfully."); success = True
 
             # Publish events only on successful move
             await event_bus.publish("AGENT_LEFT_LOCATION", {"agent_id": agent_id, "location_id": current_location_id})
@@ -168,20 +185,11 @@ async def action_move(
 
             # Add memory only on successful move
             try:
-                await add_memory(
-                    kg=kg, agent_id=agent_id, event_type="ACTION_MOVE",
-                    content={"from": current_location_id, "to": target_location_id, "direction": direction},
-                    involved_entities=[current_location_id, target_location_id]
-                )
+                await add_memory(kg=kg, agent_id=agent_id, event_type="ACTION_MOVE", content={"from": current_location_id, "to": target_location_id, "direction": direction}, involved_entities=[current_location_id, target_location_id])
                 details["memory_added"] = True
-            except Exception as mem_e:
-                 logger.exception(f"Memory Error MOVE {agent_id}: {mem_e}")
-                 details["memory_added"] = False
+            except Exception as mem_e: logger.exception(f"Memory Error MOVE {agent_id}: {mem_e}"); details["memory_added"] = False
 
-    except Exception as e:
-         logger.exception(f"Error MOVE {agent_id}: {e}")
-         if not error_msg: error_msg = str(e) # Capture generic error if specific one wasn't set
-         success = False # Ensure success is false on any exception
+    except Exception as e: logger.exception(f"Error MOVE {agent_id}: {e}"); error_msg = str(e); success = False
     finally:
         await event_bus.publish("AGENT_ACTION_EXECUTED", {
             "agent_id": agent_id, "action_type": "MOVE", "parameters": parameters,

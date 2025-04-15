@@ -11,7 +11,14 @@ Location: {{ location.name | default(location.node_id) }} (ID: {{ location.node_
 Description: {{ location.description | default("No description.") }}
 {% if location['characters'] %}Characters nearby:{% for char in location['characters'] %} {{ char.name | default(char.node_id) }} (ID: {{ char.node_id }}){% if not loop.last %},{% endif %}{% endfor %}.{% else %} No characters nearby.{% endif %}
 {% if location['items'] %}Items nearby:{% for item in location['items'] %} {{ item.name | default(item.node_id) }} (ID: {{ item.node_id }}){% if not loop.last %},{% endif %}{% endfor %}.{% else %} No items nearby.{% endif %}
-{% if location['exits'] %}Exits:{% for direction, dest_id in location['exits'].items() %} {{ direction }} (to {{ dest_id }}){% if not loop.last %},{% endif %}{% endfor %}. Valid directions for MOVE are ONLY these exits.{% else %} There are no obvious exits.{% endif %}
+{# --- MODIFIED EXITS --- #}
+{# Note: The 'exits' dictionary is no longer passed directly in location data. #}
+{# We rely on the LLM inferring exits from the description or potentially add #}
+{# a separate context field later populated by querying CONNECTS_TO edges. #}
+{# For now, we remove the explicit listing from the exits property. #}
+{# The MOVE parameter description will still list valid directions if available #}
+{# in the original location data (which might be slightly out of sync now). #}
+Exits: (Described above, if any.) Valid directions for MOVE might exist.
 {% else %}
 Your location is unknown.
 {% endif %}
