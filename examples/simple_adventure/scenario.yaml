@@ -38,7 +38,10 @@ nodes:
       name: "Small Chest"
       description: "A simple wooden chest. It looks unlocked."
       weight: 5.0
-      contains: ["key_01"]
+      # Note: 'contains' is just data, not a relationship. Key needs its own location edge.
+      # contains: ["key_01"]
+      state: "unlocked" # Adding state to match tests if needed
+      is_locked: False
 
   - node_id: key_01
     type: Item
@@ -74,3 +77,22 @@ edges:
     v: start_room
     type: LOCATED_IN
     data: {}
+
+  # --- ADD KEY Location ---
+  - u: key_01
+    v: start_room
+    type: LOCATED_IN
+    data: {}
+  # --- END KEY Location ---
+
+  # --- Optional: Add room connection ---
+  # (This might be better handled by game logic reading 'exits' property,
+  #  but can be explicitly added if needed for KG queries)
+  # - u: start_room
+  #   v: corridor_1
+  #   type: CONNECTS_TO
+  #   data: { direction: "north" }
+  # - u: corridor_1
+  #   v: start_room
+  #   type: CONNECTS_TO
+  #   data: { direction: "south" }

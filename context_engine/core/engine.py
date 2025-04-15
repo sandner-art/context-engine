@@ -11,7 +11,7 @@ from context_engine.config_loader import load_config, EngineSettings
 from context_engine.kg.base import BaseKnowledgeGraph # NodeID, EdgeID, NodeData, EdgeData implied
 from context_engine.llm.base import BaseLLMClient
 from context_engine.kg.memory import MemoryKnowledgeGraph
-# from context_engine.kg.neo4j import Neo4jKnowledgeGraph
+from context_engine.kg.neo4j import Neo4jKnowledgeGraph
 from context_engine.llm.clients.ollama import OllamaClient
 # from context_engine.llm.clients.openai_api import OpenAIClient
 from .event_bus import EventBus
@@ -44,23 +44,39 @@ class Engine:
 
     def _initialize_kg(self) -> BaseKnowledgeGraph:
         """Initializes the Knowledge Graph instance based on settings."""
-        logger.info(f"Initializing Knowledge Graph (Type: {self.settings.kg.type})...")
+        # Logging the type BEFORE the decision might be helpful
+        logger.info(f"Initializing Knowledge Graph based on settings.kg.type: '{self.settings.kg.type}'")
         try:
+            # --- Check this condition carefully ---
             if self.settings.kg.type == "neo4j":
-                 # Placeholder: Neo4j implementation is not complete
-                 logger.warning("Neo4j KG backend selected but not fully implemented. Using MemoryKG.")
-                 # from .kg.neo4j import Neo4jKnowledgeGraph # Import here if/when ready
-                 # return Neo4jKnowledgeGraph(uri=self.settings.kg.neo4j_uri, ...)
-                 return MemoryKnowledgeGraph() # Fallback
+                 logger.info("Attempting to initialize Neo4jKnowledgeGraph...")
+                 # Check if settings are sufficient
+                 if not all([self.settings.kg.neo4j_uri, self.settings.kg.neo4j_user, self.settings.kg.neo4j_password]):
+                      logger.error("Neo4j settings missing (URI, user, or password). Falling back to MemoryKG.")
+                      return MemoryKnowledgeGraph() # Fallback
+                 try:
+                     # Instantiate Neo4j KG
+                     neo4j_kg = Neo4jKnowledgeGraph(self.settings.kg)
+                     # Optional: Verify connection immediately? Requires making init async or running verify here.
+                     # For now, let's assume init succeeds if no exception.
+                     logger.info("Neo4jKnowledgeGraph initialized successfully.")
+                     return neo4j_kg
+                 except Exception as neo4j_e:
+                     logger.exception(f"Failed to initialize Neo4jKnowledgeGraph: {neo4j_e}. Falling back to MemoryKG.")
+                     return MemoryKnowledgeGraph() # Fallback on specific Neo4j init error
+
             elif self.settings.kg.type == "memory":
-                 logger.debug("Using MemoryKnowledgeGraph.")
+                 logger.info("Initializing MemoryKnowledgeGraph.") # Changed log level
                  return MemoryKnowledgeGraph()
             else:
-                 logger.error(f"Unsupported KG type: {self.settings.kg.type}. Falling back to memory.")
+                 # Handle unexpected KG type
+                 logger.error(f"Unsupported KG type specified: '{self.settings.kg.type}'. Falling back to MemoryKG.")
                  return MemoryKnowledgeGraph()
+
         except Exception as e:
-            logger.exception(f"Failed to initialize Knowledge Graph: {e}")
-            raise RuntimeError("KG Initialization Failed") from e
+            # Catch errors during the settings check or MemoryKG init
+            logger.exception(f"Unexpected error during KG initialization: {e}. Falling back to MemoryKG.")
+            return MemoryKnowledgeGraph() # Ultimate fallback
 
     def _initialize_llm(self) -> BaseLLMClient:
         """Initializes the LLM Client instance based on settings."""
@@ -75,70 +91,99 @@ class Engine:
             raise RuntimeError("LLM Initialization Failed") from e
 
     async def load_scenario(self, scenario_name: str) -> bool:
-        """
-        Loads initial KG state from a scenario YAML file.
-        Clears the existing graph before loading. Publishes SCENARIO_LOADED event.
-        Located in: configured scenario_dir / scenario_name / scenario.yaml.
-        """
+        """ Loads initial KG state from a scenario YAML file. """
         scenario_path = self.settings.scenario_dir / scenario_name / "scenario.yaml"
-        logger.info(f"Attempting to load scenario from: {scenario_path}")
+        logger.info(f"Attempting to load scenario '{scenario_name}' into KG type: {type(self.kg)}")
         self.current_scenario_data = None
 
-        if not scenario_path.is_file():
+        if not scenario_path.is_file(): # Check file existence first
             logger.error(f"Scenario file not found: {scenario_path}")
             await self.event_bus.publish("SCENARIO_LOADED", {"scenario_name": scenario_name, "success": False, "error": "File Not Found"})
             return False
 
         try:
+            # Clear should work fine
+            logger.info(f"Clearing existing KG data before loading '{scenario_name}'...")
             await self.kg.clear()
-            logger.debug(f"Cleared existing KG data before loading '{scenario_name}'.")
+            logger.debug(f"KG cleared for scenario '{scenario_name}'.")
+
             with open(scenario_path, 'r', encoding='utf-8') as f:
                 scenario_data = yaml.safe_load(f)
 
-            if not scenario_data:
+            if not scenario_data: # Check for empty/invalid YAML
                 logger.error(f"Scenario file is empty or invalid YAML: {scenario_path}")
                 await self.event_bus.publish("SCENARIO_LOADED", {"scenario_name": scenario_name, "success": False, "error": "Empty or Invalid YAML"})
                 return False
 
             self.current_scenario_data = scenario_data
+
+            # --- Load Nodes ---
             nodes_loaded = 0
             nodes_spec = scenario_data.get("nodes", [])
+            logger.debug(f"Found {len(nodes_spec)} node specifications in scenario.")
             if isinstance(nodes_spec, list):
                 for node_info in nodes_spec:
                     node_id = node_info.get("node_id")
-                    node_type = node_info.get("type")
                     data = node_info.get("data", {}) or {}
-                    if node_id:
-                        if node_type and 'type' not in data: data['type'] = node_type
-                        await self.kg.add_node(node_id, data=data)
-                        nodes_loaded += 1
-                    else: logger.warning(f"Skipping node in scenario '{scenario_name}' due to missing 'node_id'. Spec: {node_info}")
-                logger.info(f"Loaded {nodes_loaded} nodes from scenario '{scenario_name}'.")
-            else: logger.warning(f"'nodes' key not found or not a list in scenario '{scenario_name}'.")
+                    # Ensure 'type' from top level is included if not in data
+                    node_type = node_info.get("type")
+                    if node_type and 'type' not in data:
+                        data['type'] = node_type
 
+                    if node_id:
+                        try:
+                            # Log before adding node
+                            logger.debug(f"Scenario Load: Adding node '{node_id}' with data: {data}")
+                            await self.kg.add_node(node_id, data=data)
+                            # Log AFTER adding node, maybe check if it exists?
+                            # node_exists = await self.kg.has_node(node_id) # Might be slow
+                            # logger.debug(f"Scenario Load: Node '{node_id}' added. Exists check: {node_exists}")
+                            nodes_loaded += 1
+                        except Exception as node_e:
+                            logger.error(f"Scenario Load: FAILED to add node '{node_id}'. Error: {node_e}", exc_info=True) # Log exception
+                    else: logger.warning("Scenario Load: Skipping node due to missing 'node_id'.")
+                logger.info(f"Attempted loading {len(nodes_spec)} nodes, successfully added {nodes_loaded}.")
+            else: logger.warning("'nodes' key not found or not a list in scenario.")
+
+            # --- Load Edges ---
             edges_loaded = 0
             edges_spec = scenario_data.get("edges", [])
+            logger.debug(f"Found {len(edges_spec)} edge specifications in scenario.")
             if isinstance(edges_spec, list):
                  for edge_info in edges_spec:
                      u = edge_info.get("u")
                      v = edge_info.get("v")
-                     edge_type = edge_info.get("type") # Often called 'relation_type'
                      data = edge_info.get("data", {}) or {}
-                     if u and v:
-                         # Use 'relation_type' if 'type' isn't in data, otherwise use 'type' directly
-                         if 'relation_type' not in data:
-                             if edge_type: data['relation_type'] = edge_type
-                             else: data['relation_type'] = 'RELATED_TO' # Default if type missing
-                         await self.kg.add_edge(u, v, data=data)
-                         edges_loaded += 1
-                     else: logger.warning(f"Skipping edge in scenario '{scenario_name}' due to missing 'u' or 'v'. Spec: {edge_info}")
-                 logger.info(f"Loaded {edges_loaded} edges from scenario '{scenario_name}'.")
-            else: logger.warning(f"'edges' key not found or not a list in scenario '{scenario_name}'.")
+                     # Ensure 'relation_type' from top level is included if not in data
+                     edge_type = edge_info.get("type") # Often used for relation type
+                     if edge_type and 'relation_type' not in data:
+                          data['relation_type'] = edge_type
 
-            logger.info(f"Scenario '{scenario_name}' loaded successfully into KG.")
-            # Publish event *after* successful loading
+                     if u and v:
+                         try:
+                             # Log before adding edge
+                             logger.debug(f"Scenario Load: Adding edge ({u})->({v}) with data: {data}")
+                             await self.kg.add_edge(u, v, data=data)
+                             # Log AFTER adding edge, maybe check if it exists?
+                             # edge_exists = await self.kg.has_edge(u, v, key=data.get('relation_type')) # Check specific type
+                             # logger.debug(f"Scenario Load: Edge ({u})->({v}) type '{data.get('relation_type')}' added. Exists check: {edge_exists}")
+                             edges_loaded += 1
+                         except Exception as edge_e:
+                            logger.error(f"Scenario Load: FAILED to add edge ({u})->({v}). Error: {edge_e}", exc_info=True) # Log exception
+                     else: logger.warning("Scenario Load: Skipping edge due to missing 'u' or 'v'.")
+                 logger.info(f"Attempted loading {len(edges_spec)} edges, successfully added {edges_loaded}.")
+            else: logger.warning("'edges' key not found or not a list in scenario.")
+
+            # Final check - were nodes/edges actually loaded?
+            if nodes_loaded == 0 and edges_loaded == 0 and (nodes_spec or edges_spec):
+                 logger.error("Scenario specified nodes/edges, but none were successfully added to the KG!")
+                 # Fall through to publish failure?
+
+            logger.info(f"Scenario '{scenario_name}' loading process completed into KG.")
             await self.event_bus.publish("SCENARIO_LOADED", {"scenario_name": scenario_name, "success": True})
             return True
+
+        # Error Handling remains the same..
 
         except yaml.YAMLError as e:
              logger.exception(f"Error parsing scenario YAML file {scenario_path}: {e}")

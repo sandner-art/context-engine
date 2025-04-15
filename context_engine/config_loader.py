@@ -132,7 +132,8 @@ def load_config(force_reload: bool = False) -> EngineSettings: # Added force_rel
         setup_logging(settings) # setup_logging prevents duplicate setup internally
 
         _cached_settings = settings # Update cache
-        logging.info(f"Configuration loaded{' or reloaded' if force_reload else ''}. LLM Default: {settings.llm.default_model_name}")
+       
+        logging.info(f"Configuration loaded{' or reloaded' if force_reload else ''}. KG Type: {settings.kg.type}, LLM Default: {settings.llm.default_model_name}")
         return settings
 
     except Exception as e:

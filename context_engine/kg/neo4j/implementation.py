@@ -142,8 +142,9 @@ class Neo4jKnowledgeGraph(BaseKnowledgeGraph):
     async def add_node(self, node_id: NodeID, data: Optional[NodeData] = None, **kwargs) -> None:
         """
         Adds a node with a specific ID and properties.
-        Uses MERGE to avoid creating duplicates based on node_id.
-        The primary label is determined by 'type' in data or defaults to 'GenericNode'.
+        Uses MERGE to find/create the node based on node_id.
+        Explicitly SETs the label after ensuring the node exists.
+        Uses SET n += $other_props for merging properties.
         """
         if not self._driver: raise ConnectionError("Neo4j driver not initialized.")
         if not isinstance(node_id, (str, int)): raise TypeError("node_id must be str or int")
@@ -151,35 +152,42 @@ class Neo4jKnowledgeGraph(BaseKnowledgeGraph):
         node_data = data or {}
         node_data.update(kwargs)
 
-        # Determine Label: Use 'type' field or default
         label = node_data.get('type', 'GenericNode')
-        # Ensure label is a valid Cypher identifier (basic check)
         if not label or not label.isidentifier():
-            logger.warning(f"Invalid node type '{label}' provided, using 'GenericNode' label instead.")
+            logger.warning(f"Invalid node type '{label}', using 'GenericNode'.")
             label = 'GenericNode'
-            node_data['type'] = label # Store the used label back in data if modified
-
-        # Ensure node_id is stored as a property (Neo4j IDs are internal)
+        # Ensure type property reflects the label used
+        node_data['type'] = label
+        # Ensure node_id property exists
         node_data['node_id'] = node_id
 
-        # Prepare properties for Cypher query
-        props_cypher = _format_node_properties(node_data)
+        # Separate node_id for matching in MERGE from other properties
+        other_props = {k: v for k, v in node_data.items() if k != 'node_id'}
 
-        # Use MERGE on node_id property to find/create the node
-        # Use SET to update properties if node exists or create them if new
+        # Simpler MERGE just on node_id
+        # Separate SET for label and properties after MERGE ensures node exists first
         query = f"""
-        MERGE (n:`{label}` {{node_id: $node_id}})
-        SET n = $props
+        MERGE (n {{node_id: $node_id}})
+        SET n += $other_props, n:`{label}`
         """
-        params = {"node_id": node_id, "props": node_data}
+        # Note: `SET n += $other_props` will merge the properties.
+        # If the node is new, $other_props contains everything but node_id.
+        # If the node exists, it updates/adds properties from other_props.
+        # Setting the label (`n:`{label}`) works correctly on both new and existing nodes.
+
+        params = {
+            "node_id": node_id,
+            "other_props": other_props
+        }
 
         try:
             await self._execute_query(query, params)
-            logger.debug(f"Merged node '{node_id}' with label '{label}' and properties: {node_data}")
+            logger.debug(f"Merged node '{node_id}' with label '{label}' and properties: {other_props}") # Log props set
         except Exception:
-            # Error already logged in _execute_query
-            pass # Avoid double logging
-
+            # Error logged in _execute_query
+            logger.error(f"Failed during merge node '{node_id}' Label '{label}'.")
+            pass
+        
     async def has_node(self, node_id: NodeID) -> bool:
         """Checks if a node with the given node_id property exists."""
         if not self._driver: raise ConnectionError("Neo4j driver not initialized.")
@@ -474,21 +482,26 @@ class Neo4jKnowledgeGraph(BaseKnowledgeGraph):
 
     async def get_neighbors(self, node_id: NodeID) -> List[NodeID]:
         """
-        Gets the node_ids of immediate neighbors connected by outgoing relationships.
+        Gets the node_ids of immediate neighbors connected by outgoing relationships,
+        EXCLUDING nodes with the label 'Memory' by default.
         """
         if not self._driver: raise ConnectionError("Neo4j driver not initialized.")
         if not isinstance(node_id, (str, int)): return []
 
-        # Match outgoing neighbors and return their node_id property
+        # Match outgoing neighbors, filter out Memory nodes, and return their node_id
         query = """
         MATCH (a {node_id: $node_id})-->(neighbor)
+        WHERE NOT 'Memory' IN labels(neighbor)
         RETURN neighbor.node_id AS neighbor_id
         """
-        # Alternative: Include relationship type?
-        # query = """
-        # MATCH (a {node_id: $node_id})-[r]->(neighbor)
-        # RETURN neighbor.node_id AS neighbor_id, type(r) as rel_type
+        # Alternative: If you want to include Memories sometimes, add a parameter
+        # async def get_neighbors(self, node_id: NodeID, include_memories: bool = False) -> List[NodeID]:
+        # query = f"""
+        # MATCH (a {{node_id: $node_id}})-->(neighbor)
+        # {'' if include_memories else "WHERE NOT 'Memory' IN labels(neighbor)"}
+        # RETURN neighbor.node_id AS neighbor_id
         # """
+
         params = {"node_id": node_id}
         try:
             results = await self._execute_query(query, params)

@@ -1,101 +1,96 @@
 # context_engine/api/main.py
 
 import logging
+import os
 from typing import Optional
-from fastapi import FastAPI, HTTPException, Request # Ensure Request is imported if needed by dependencies later
+from fastapi import FastAPI, HTTPException, Request # Ensure Request is imported
 from contextlib import asynccontextmanager
 
 # Import API schemas and routers
-from .schemas import HealthResponse
-from .endpoints import command # Import the command router
+from .schemas import HealthResponse # Base schemas
+# Import endpoint routers
+from .endpoints import command # Existing command router
+from .endpoints import kg_inspector # --- Import the new KG router ---
 
 # Import engine components needed for initialization and state management
-from ..config_loader import load_config, EngineSettings # EngineSettings might be needed if passed explicitly
-from ..llm.base import BaseLLMClient # Needed for type hinting in shutdown
-# Note: Specific clients (OllamaClient etc.) are typically only needed inside Engine's init logic now
-# from ..llm.clients.ollama import OllamaClient
+from ..config_loader import load_config, EngineSettings # EngineSettings might be needed explicitly later
 # Import the main Engine class - This is the central piece now
 from ..core.engine import Engine
 
 # Get a logger for this module
+# Logging setup is handled by the first call to load_config() inside Engine init or lifespan
 logger = logging.getLogger(__name__)
-
-# --- Shared Application State will be stored directly in app.state ---
-# No global app_state dictionary needed here anymore. FastAPI's app.state is used.
 
 
 # --- Lifespan Management for Shared Resources ---
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """
-    Manages lifecycle events for the FastAPI application using async context manager.
-    Initializes the Core Engine instance on startup, stores it in app.state.engine,
-    and calls the engine's stop method on shutdown.
+    Manages lifecycle events for the FastAPI application. Initializes the
+    Core Engine (which now starts the SimLoop) and stops it on shutdown.
     """
-    print("INFO:     Starting Context-Engine API lifespan...") # Initial print before logging might be fully configured by load_config
+    # Use print for initial message as logging might not be fully configured yet
+    print(f"INFO:     Starting Context-Engine API lifespan... (PID: {os.getpid()})") # Added PID for clarity if multiple workers run
     logger.info("Loading configuration and initializing Engine...")
+    engine_instance: Optional[Engine] = None
 
-    # Initialize the state attribute on the app object if it doesn't exist
-    # FastAPI creates app.state automatically, but being explicit can help clarity
-    # setattr(app.state, 'engine', None) # Or just rely on setting it below
-
-    engine_instance: Optional[Engine] = None # Define variable scope
     try:
+        # Engine() init creates components and loads config (incl. logging setup)
         engine_instance = Engine()
-        await engine_instance.event_bus.start()
-        app.state.engine = engine_instance
-        logger.info("Core Engine initialized and ready.")
+        app.state.engine = engine_instance # Store engine instance in app state
 
-        # --- ADD SCENARIO LOAD FOR TESTING ---
-        scenario_to_load = "simple_adventure" # Or get from config
-        logger.info(f"Attempting to load '{scenario_to_load}' for API testing...")
-        load_success = await engine_instance.load_scenario(scenario_to_load)
-        if not load_success:
-             logger.error(f"API TEST: Failed to load scenario '{scenario_to_load}'. 'Look' command may fail.")
-        # --- END SCENARIO LOAD ---
+        # Engine.start() now loads scenario, starts EventBus, AgentManager, AND SimulationLoop
+        # Make scenario name potentially configurable later
+        scenario_to_load = "simple_adventure"
+        logger.info(f"Starting engine and loading scenario '{scenario_to_load}' for API...")
+        await engine_instance.start(scenario_name=scenario_to_load) # This now starts the loop too
 
-        # --- Optional: Load a default scenario on startup ---
-        # default_scenario = engine_instance.settings.default_scenario # Requires adding default_scenario to EngineSettings
-        # if default_scenario:
-        #     logger.info(f"Loading default scenario '{default_scenario}' on startup...")
-        #     load_success = await engine_instance.load_scenario(default_scenario)
-        #     if not load_success:
-        #         logger.error(f"Failed to load default scenario '{default_scenario}'.")
-        #         # Decide if this is fatal - perhaps raise an error or just warn
-        # --- End Optional Default Scenario ---
+        # Check if started correctly (optional but recommended)
+        if not engine_instance._is_running:
+            logger.error("Engine failed to set its running flag during API lifespan setup.")
+            # Decide how to handle - maybe raise error to stop API startup?
+            # raise RuntimeError("Engine failed to start required components")
+        if not engine_instance.simulation_loop._is_running:
+             logger.warning("Simulation Loop did not start automatically during API lifespan setup.")
+             # Depending on requirements, this might be an error or just a warning
+
+        logger.info("Core Engine initialized, scenario loaded, simulation loop should be running.")
 
     except Exception as e:
-         # Log extensively if engine initialization fails, as the app is likely unusable
-         logger.exception(f"FATAL: Failed to initialize Engine during startup: {e}")
-         # Raise the error to prevent FastAPI from proceeding with a broken state
-         raise RuntimeError("Failed to initialize Core Engine.") from e
+         # Ensure logging is available for this critical error
+         if not logger.handlers: logging.basicConfig(level=logging.ERROR)
+         logger.exception(f"FATAL: Failed to initialize Engine during API startup: {e}")
+         # Attempt cleanup if partial init happened
+         if engine_instance and hasattr(engine_instance, 'stop'): # Check if stop method exists
+              try:
+                  await engine_instance.stop()
+              except Exception as stop_e:
+                   logger.error(f"Error during cleanup after startup failure: {stop_e}")
+         # Raise error to prevent FastAPI starting with broken state
+         raise RuntimeError(f"Failed to initialize Core Engine for API: {e}") from e
 
     # --- Lifespan yield ---
-    # Control is yielded back to FastAPI here; the application runs and serves requests
+    # Application runs here
     yield
     # --- End Lifespan yield ---
 
     # --- Code to run on shutdown ---
-    # This code executes after FastAPI receives a shutdown signal (e.g., Ctrl+C)
     logger.info("Shutting down Engine and resources...")
     print("INFO:     Closing Context-Engine API lifespan...")
-
-    # Retrieve the engine instance from app.state
     engine_to_stop: Optional[Engine] = getattr(app.state, 'engine', None)
     if engine_to_stop:
         try:
-            # Call the engine's stop method, which should handle shutting down
-            # its components (LLM client, KG client, EventBus, etc.)
+            # Engine.stop() now stops SimLoop, AgentManager, EventBus, etc.
             await engine_to_stop.stop()
-            logger.info("Engine stop() method completed.")
+            logger.info("Engine stop() method completed successfully.")
         except Exception as e:
-            logger.exception(f"Error during Engine stop(): {e}")
+            logger.exception(f"Error during Engine stop() from API lifespan: {e}")
     else:
-        logger.warning("Engine instance not found in app state during shutdown.")
-
+        logger.warning("Engine instance not found in app state during API shutdown.")
     logger.info("Context-Engine API lifespan finished.")
 
 
+# --- FastAPI App Instantiation ---
 # Create FastAPI app instance, passing the lifespan manager
 app = FastAPI(
     title="Context-Engine API",
@@ -109,46 +104,56 @@ app = FastAPI(
 @app.get("/health", response_model=HealthResponse, tags=["Status"])
 async def health_check(request: Request):
     """
-    Check if the API server is running and the core Engine is initialized.
-    Returns 503 Service Unavailable if the engine is not ready.
+    Check API server status and core Engine initialization & running state.
     """
-    engine = getattr(request.app.state, 'engine', None)
-    # Check if engine exists and potentially if it's considered "running"
-    if engine and engine._is_running: # Check internal flag set by engine.start()
-        return HealthResponse(status="OK: Engine Initialized and Running")
-    elif engine:
-        return HealthResponse(status="OK: Engine Initialized but Not Running") # Or potentially an error state
+    engine: Optional[Engine] = getattr(request.app.state, 'engine', None)
+    status_detail = "Engine not initialized"
+    status_code = 503 # Service Unavailable
+
+    if engine:
+        if engine._is_running:
+            sim_running = getattr(engine.simulation_loop, '_is_running', False)
+            status_detail = f"OK: Engine Initialized and Running (SimLoop Running: {sim_running})"
+            status_code = 200 # OK
+        else:
+             status_detail = "OK: Engine Initialized but Not Running"
+             # Status code could be 200 or maybe 503 depending on whether this state is expected
+             status_code = 200 # Let's treat initialized but not running as OK for now
+
+    if status_code == 503:
+         raise HTTPException(status_code=status_code, detail=status_detail)
     else:
-        # Use 503 Service Unavailable if engine isn't initialized during startup
-        raise HTTPException(status_code=503, detail="Engine not available or not initialized")
+         return HealthResponse(status=status_detail)
 
 
-# Include routers from endpoint modules
-# This imports the router defined in context_engine/api/endpoints/command.py
+# --- Include Routers ---
+# Add routers from endpoint modules with prefixes
 app.include_router(command.router, prefix="/api/v1", tags=["Commands"])
-# Add other routers here later (e.g., for state inspection, scenario management)
-
-
-# --- Dependency Function Definitions are now in dependencies.py ---
-# Ensure dependencies.py imports Engine and uses request.app.state.engine
+app.include_router(kg_inspector.router, prefix="/api/v1", tags=["Knowledge Graph"]) # Added KG router
+# Add other routers here later (e.g., simulation, agents, scenarios)
+# app.include_router(simulation_state.router, prefix="/api/v1", tags=["Simulation"])
+# app.include_router(scenario_manager.router, prefix="/api/v1", tags=["Scenarios"])
 
 
 # --- Main Execution Block (for running directly with uvicorn) ---
-# This allows running the API server directly using `python context_engine/api/main.py`
+# This allows running the API server using `python -m context_engine.api.main`
 if __name__ == "__main__":
     import uvicorn
+    import os # Import os for PID logging in lifespan
 
     # Load configuration primarily to get settings needed by uvicorn itself (like log level)
     # The Engine instance will load its own config when created in the lifespan
     # Logging setup should be handled by the first call to load_config() inside Engine init
+    log_level = "info" # Default uvicorn log level
     try:
-        settings = load_config() # Ensures logging is configured before uvicorn starts potentially logging
+        # Use force_reload=False here, don't need to bypass cache just for uvicorn config
+        settings = load_config()
         log_level = settings.log_level.lower()
-    except Exception:
-        log_level = "info" # Fallback log level if config fails early
-        logging.basicConfig(level=log_level.upper()) # Basic fallback logging
-        logger.error("Failed to load settings for Uvicorn config, using default log level 'info'.")
-
+        print(f"Uvicorn log level set to: {log_level}")
+    except Exception as e:
+        # Use basic logging if config fails before engine init
+        logging.basicConfig(level=log_level.upper())
+        logging.error(f"Failed to load settings for Uvicorn config, using default log level '{log_level}'. Error: {e}")
 
     # Run uvicorn programmatically
     uvicorn.run(

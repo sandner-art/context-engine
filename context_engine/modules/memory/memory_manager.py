@@ -21,6 +21,7 @@ async def add_memory(
     """
     Creates a memory node in the KG and links it to the agent and involved entities.
     """
+    logger.info(f"add_memory received kg client of type: {type(kg)}")
     memory_id = f"mem_{uuid.uuid4()}" # Generate unique ID
     timestamp = time.time()
 
@@ -37,14 +38,17 @@ async def add_memory(
         memory_node = MemoryNode(**memory_data_dict)
         # Use model_dump for KG storage if KG requires plain dicts
         kg_memory_data = memory_node.model_dump(exclude_unset=True)
+        logger.info(f"Calling kg.add_node for memory. ID: {memory_id}, Data: {kg_memory_data}, KwargsType: Memory")
+        await kg.add_node(memory_id, data=kg_memory_data, type="Memory")
     except Exception as e:
          logger.error(f"Memory data validation failed for agent {agent_id}: {e}. Data: {memory_data_dict}")
          # Fallback to raw dict if validation fails? Or skip memory?
          kg_memory_data = memory_data_dict # Use raw dict as fallback
 
     try:
-        # 1. Add the Memory node itself
-        await kg.add_node(memory_id, data=kg_memory_data, type="Memory") # Explicitly set type attribute
+        # ... (prepare kg_memory_data) ...
+        logger.info(f"Calling kg.add_node for memory. ID: {memory_id}, Data: {kg_memory_data}, KwargsType: Memory") # <--- ADD TEMP LOG
+        await kg.add_node(memory_id, data=kg_memory_data, type="Memory")
 
         # 2. Add REMEMBERS edge from agent to memory
         await kg.add_edge(agent_id, memory_id, data={"relation_type": "REMEMBERS", "timestamp": timestamp})
