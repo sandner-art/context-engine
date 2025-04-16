@@ -3,6 +3,8 @@
 import logging
 import asyncio
 import yaml
+        
+import time
 from pathlib import Path
 from typing import Optional, Any, Dict
 
@@ -102,25 +104,38 @@ class Engine:
         Loads initial KG state from a scenario YAML file.
         Clears the existing graph before loading. Returns True on success, False on failure.
         """
+
+
         scenario_path = self.settings.scenario_dir / scenario_name / "scenario.yaml"
         logger.info(f"Attempting to load scenario '{scenario_name}' into KG type: {type(self.kg)}")
         self.current_scenario_data = None # Reset scenario data
         scenario_load_success = True # Assume success initially
 
-        if not scenario_path.is_file():
+        if not scenario_path.is_file(): # Check file existence first
             logger.error(f"Scenario file not found: {scenario_path}")
             await self.event_bus.publish("SCENARIO_LOADED", {"scenario_name": scenario_name, "success": False, "error": "File Not Found"})
             return False
 
         try:
-            logger.info(f"Clearing existing KG data before loading '{scenario_name}'...")
+            # --- Added Logging and Check Around Clear ---
+            logger.info(f"Attempting to clear KG (type: {type(self.kg)}) before loading '{scenario_name}'...")
+            clear_start_time = time.time()
             await self.kg.clear()
-            logger.debug(f"KG cleared for scenario '{scenario_name}'.")
+            clear_duration = time.time() - clear_start_time
+            # Check if a known node from *any* previous state still exists. Using 'player' as a common example.
+            known_node_exists = await self.kg.has_node("player") # Check for 'player' specifically
+            logger.info(f"KG clear completed for '{scenario_name}' in {clear_duration:.3f}s. Post-clear check for 'player' node existence: {known_node_exists}")
+            if known_node_exists:
+                 logger.error(f"CRITICAL KG CLEAR FAILED: Node 'player' still exists after clear operation during load of '{scenario_name}'!")
+                 # Optionally raise an error or return False to halt loading if clear fails
+                 # scenario_load_success = False # Mark as failed immediately
+                 # return False # Stop if clear fails
+            # --- End Added Logging ---
 
             with open(scenario_path, 'r', encoding='utf-8') as f:
                 scenario_data = yaml.safe_load(f)
 
-            if not scenario_data:
+            if not scenario_data: # Check for empty/invalid YAML
                 logger.error(f"Scenario file is empty or invalid YAML: {scenario_path}")
                 await self.event_bus.publish("SCENARIO_LOADED", {"scenario_name": scenario_name, "success": False, "error": "Empty or Invalid YAML"})
                 return False
@@ -135,17 +150,20 @@ class Engine:
                 for node_info in nodes_spec:
                     node_id = node_info.get("node_id")
                     data = node_info.get("data", {}) or {}
+                    # Ensure 'type' from top level is included if not in data
                     node_type = node_info.get("type")
-                    if node_type and 'type' not in data: data['type'] = node_type
+                    if node_type and 'type' not in data:
+                        data['type'] = node_type
 
                     if node_id:
                         try:
+                            # Log before adding node
                             logger.debug(f"Scenario Load: Adding node '{node_id}' with data: {data}")
                             await self.kg.add_node(node_id, data=data)
                             nodes_loaded += 1
                         except Exception as node_e:
-                            logger.error(f"Scenario Load: FAILED node '{node_id}'. Error: {node_e}", exc_info=True)
-                            scenario_load_success = False # Mark as failure
+                            logger.error(f"Scenario Load: FAILED node '{node_id}'. Error: {node_e}", exc_info=True) # Log exception
+                            scenario_load_success = False # <<< MARK AS FAILURE
                     else: logger.warning("Scenario Load: Skipping node due to missing 'node_id'.")
                 logger.info(f"Attempted loading {len(nodes_spec)} nodes, successfully added {nodes_loaded}.")
             else: logger.warning("'nodes' key not found or not a list in scenario.")
@@ -159,17 +177,20 @@ class Engine:
                      u = edge_info.get("u")
                      v = edge_info.get("v")
                      data = edge_info.get("data", {}) or {}
-                     edge_type = edge_info.get("type")
-                     if edge_type and 'relation_type' not in data: data['relation_type'] = edge_type
+                     # Ensure 'relation_type' from top level is included if not in data
+                     edge_type = edge_info.get("type") # Often used for relation type
+                     if edge_type and 'relation_type' not in data:
+                          data['relation_type'] = edge_type
 
                      if u and v:
                          try:
+                             # Log before adding edge
                              logger.debug(f"Scenario Load: Adding edge ({u})->({v}) with data: {data}")
                              await self.kg.add_edge(u, v, data=data)
                              edges_loaded += 1
                          except Exception as edge_e:
-                            logger.error(f"Scenario Load: FAILED edge ({u})->({v}). Error: {edge_e}", exc_info=True)
-                            scenario_load_success = False # Mark as failure
+                            logger.error(f"Scenario Load: FAILED edge ({u})->({v}). Error: {edge_e}", exc_info=True) # Log exception
+                            scenario_load_success = False # <<< MARK AS FAILURE
                      else: logger.warning("Scenario Load: Skipping edge due to missing 'u' or 'v'.")
                  logger.info(f"Attempted loading {len(edges_spec)} edges, successfully added {edges_loaded}.")
             else: logger.warning("'edges' key not found or not a list in scenario.")
@@ -177,11 +198,10 @@ class Engine:
             # --- Final check based on success flag ---
             if not scenario_load_success:
                  logger.error(f"One or more errors occurred during scenario '{scenario_name}' loading. Load failed.")
+                 # Don't publish success event if there were errors
                  await self.event_bus.publish("SCENARIO_LOADED", {"scenario_name": scenario_name, "success": False, "error": "Errors during node/edge creation"})
-                 # Clear potentially partial load? Or leave as is? Let's leave as is for debugging.
-                 # await self.kg.clear()
-                 # self.current_scenario_data = None
-                 return False # Return explicit failure
+                 self.current_scenario_data = None # Clear scenario data if load failed
+                 return False # <<< RETURN FALSE
 
             logger.info(f"Scenario '{scenario_name}' loading process completed successfully into KG.")
             await self.event_bus.publish("SCENARIO_LOADED", {"scenario_name": scenario_name, "success": True})
@@ -190,11 +210,13 @@ class Engine:
         except yaml.YAMLError as e:
              logger.exception(f"Error parsing scenario YAML file {scenario_path}: {e}")
              await self.event_bus.publish("SCENARIO_LOADED", {"scenario_name": scenario_name, "success": False, "error": "YAML Parsing Error"})
-             return False
+             self.current_scenario_data = None
+             return False # Ensure False return
         except Exception as e:
              logger.exception(f"General Error processing scenario '{scenario_name}': {e}")
              await self.event_bus.publish("SCENARIO_LOADED", {"scenario_name": scenario_name, "success": False, "error": f"Unexpected KG Loading Error: {e}"})
-             return False
+             self.current_scenario_data = None
+             return False # Ensure False return
 
     async def start(self, scenario_name: Optional[str] = None) -> bool: # <<< Return boolean
         """

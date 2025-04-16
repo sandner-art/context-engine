@@ -8,6 +8,7 @@ from abc import ABC, abstractmethod
 from neo4j import AsyncGraphDatabase, AsyncDriver, AsyncSession, Record, Result # Ensure neo4j driver is installed
 from neo4j.exceptions import Neo4jError, ServiceUnavailable
 import asyncio # For potential retries or async operations
+import json # Need json for checking serializability
 
 from ..base import BaseKnowledgeGraph, NodeID, EdgeID, NodeData, EdgeData
 # --- Import KGSettings AND load_config ---
@@ -154,6 +155,7 @@ class Neo4jKnowledgeGraph(BaseKnowledgeGraph):
         Uses MERGE to find/create the node based on node_id.
         Explicitly SETs the label after ensuring the node exists.
         Uses SET n += $other_props for merging properties.
+        **Filters properties to ensure Neo4j compatibility.**
         """
         if not self._driver: raise ConnectionError("Neo4j driver not initialized.")
         if not isinstance(node_id, (str, int)): raise TypeError("node_id must be str or int")
@@ -165,38 +167,58 @@ class Neo4jKnowledgeGraph(BaseKnowledgeGraph):
         if not label or not label.isidentifier():
             logger.warning(f"Invalid node type '{label}', using 'GenericNode'.")
             label = 'GenericNode'
-        label = label.lower() # <--- Force lowercase
-        # Ensure type property reflects the label used
-        node_data['type'] = label
-        # Ensure node_id property exists
+        label = label.lower() # Force lowercase label
+        node_data['type'] = label # Ensure type property matches label case
         node_data['node_id'] = node_id
 
-        # Separate node_id for matching in MERGE from other properties
-        other_props = {k: v for k, v in node_data.items() if k != 'node_id'}
+        # --- FILTER PROPERTIES FOR NEO4J ---
+        props_for_neo4j = {}
+        for k, v in node_data.items():
+            # Keep node_id separate for MERGE clause
+            if k == 'node_id':
+                continue
+            # Check if value is a primitive type Neo4j accepts
+            if isinstance(v, (str, int, float, bool)) or v is None:
+                props_for_neo4j[k] = v
+            # Check if value is a list of primitives (Neo4j accepts this)
+            elif isinstance(v, list) and all(isinstance(item, (str, int, float, bool)) or item is None for item in v):
+                 props_for_neo4j[k] = v
+            else:
+                # Attempt to serialize other types (like dicts) to JSON strings
+                # Only do this if it wasn't already handled (like content -> content_json)
+                # This adds robustness but check if 'content_json' already exists
+                json_key = f"{k}_json"
+                if json_key not in node_data: # Avoid double-serializing if already done
+                    try:
+                        props_for_neo4j[json_key] = json.dumps(v)
+                        logger.warning(f"Property '{k}' type {type(v)} not primitive. Storing as JSON string in '{json_key}'.")
+                    except TypeError:
+                         logger.error(f"Property '{k}' type {type(v)} could not be serialized to JSON. Skipping property.")
+                elif k != 'content': # Don't warn if original 'content' is just being skipped
+                     logger.debug(f"Skipping property '{k}' (type {type(v)}) as corresponding JSON string '{json_key}' likely exists.")
 
-        # Simpler MERGE just on node_id
+
+        # --- END FILTER ---
+
+
+        # Use MERGE on node_id property only
         # Separate SET for label and properties after MERGE ensures node exists first
         query = f"""
         MERGE (n {{node_id: $node_id}})
-        SET n += $other_props, n:`{label}`
+        SET n += $props_for_neo4j, n:`{label}`
         """
-        # Note: `SET n += $other_props` will merge the properties.
-        # If the node is new, $other_props contains everything but node_id.
-        # If the node exists, it updates/adds properties from other_props.
-        # Setting the label (`n:`{label}`) works correctly on both new and existing nodes.
 
         params = {
             "node_id": node_id,
-            "other_props": other_props
+            "props_for_neo4j": props_for_neo4j # Pass the filtered properties
         }
 
         try:
             await self._execute_query(query, params)
-            logger.debug(f"Merged node '{node_id}' with label '{label}' and properties: {other_props}") # Log props set
+            logger.debug(f"Merged node '{node_id}' with label '{label}' and properties: {props_for_neo4j}")
         except Exception:
-            # Error logged in _execute_query
-            logger.error(f"Failed during merge node '{node_id}' Label '{label}'.")
-            pass
+            logger.error(f"Failed during merge node '{node_id}' Label '{label}'.") # Error already logged by _execute_query
+            pass # Re-raise? Or just log failure?
 
     async def has_node(self, node_id: NodeID) -> bool:
         """Checks if a node with the given node_id property exists."""
@@ -580,73 +602,97 @@ class Neo4jKnowledgeGraph(BaseKnowledgeGraph):
 
     # Replace temporary implementation
     async def find_edges(self, conditions: Dict[str, Any]) -> List[EdgeID]:
-        """
-        Finds relationships matching specific conditions.
-        Conditions can include 'u' (source node_id), 'v' (target node_id),
-        'relation_type' (relationship type), and key-value pairs for relationship properties.
-        Returns a list of tuples: (source_node_id, target_node_id, relation_type, properties_dict).
-        """
-        if not self._driver: raise ConnectionError("Neo4j driver not initialized.")
-        if not conditions: return []
+            """
+            Finds relationships matching specific conditions.
+            Conditions can include 'u' (source node_id), 'v' (target node_id),
+            'relation_type' (relationship type), and key-value pairs for relationship properties.
+            Returns a list of tuples: (source_node_id, target_node_id, relation_type, properties_dict).
+            """
+            if not self._driver: raise ConnectionError("Neo4j driver not initialized.")
+            if not conditions: return []
 
-        match_parts = []
-        where_clauses = []
-        params = {}
-        param_idx = 0
+            match_parts = []
+            where_clauses = []
+            params = {}
+            param_idx = 0
 
-        # Handle node matching
-        u_id = conditions.get("u")
-        v_id = conditions.get("v")
-        a_match = "(a)"
-        b_match = "(b)"
-        if u_id is not None:
-            params[f"u_id_{param_idx}"] = u_id
-            a_match = f"(a {{node_id: $u_id_{param_idx}}})"
-            param_idx += 1
-        if v_id is not None:
-            params[f"v_id_{param_idx}"] = v_id
-            b_match = f"(b {{node_id: $v_id_{param_idx}}})"
-            param_idx += 1
+            # --- Added Logging for REMEMBERS ---
+            is_remembers_query = conditions.get("relation_type") == "REMEMBERS"
+            if is_remembers_query:
+                logger.debug(f"FIND_EDGES searching for REMEMBERS: Conditions={conditions}")
+            # --- End specific log ---
 
-        # Handle relationship type matching
-        rel_type = conditions.get("relation_type")
-        rel_match = "[r]"
-        if rel_type and isinstance(rel_type, str) and rel_type.isidentifier():
-            rel_match = f"[r:`{rel_type}`]"
-        elif rel_type:
-             logger.warning(f"Ignoring invalid 'relation_type' condition: {rel_type}")
+            # Handle node matching
+            u_id = conditions.get("u")
+            v_id = conditions.get("v")
+            a_match = "(a)"
+            b_match = "(b)"
+            if u_id is not None:
+                params[f"u_id_{param_idx}"] = u_id
+                a_match = f"(a {{node_id: $u_id_{param_idx}}})"
+                param_idx += 1
+            if v_id is not None:
+                params[f"v_id_{param_idx}"] = v_id
+                b_match = f"(b {{node_id: $v_id_{param_idx}}})"
+                param_idx += 1
 
-        # Handle relationship property matching
-        prop_conditions = {
-            k: v for k, v in conditions.items()
-            if k not in ["u", "v", "relation_type"]
-        }
-        for key, value in prop_conditions.items():
-            param_name = f"prop_val_{param_idx}"
-            where_clauses.append(f"r.`{key}` = ${param_name}")
-            params[param_name] = value
-            param_idx += 1
+            # Handle relationship type matching
+            rel_type = conditions.get("relation_type")
+            rel_match = "[r]"
+            # Use lowercase for matching relationship types if labels are stored lowercase
+            # However, relationship types don't have separate labels like nodes,
+            # their type IS their identifier. Stick to original case provided.
+            if rel_type and isinstance(rel_type, str) and rel_type.replace('_','').isalnum(): # Basic check for valid type identifier
+                rel_match = f"[r:`{rel_type}`]" # Use backticks for safety
+            elif rel_type:
+                logger.warning(f"Ignoring invalid 'relation_type' condition: {rel_type}")
 
-        # Construct query
-        where_clause_str = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
-        query = f"""
-        MATCH {a_match}-{rel_match}->{b_match}
-        {where_clause_str}
-        RETURN a.node_id AS u_id, b.node_id AS v_id, type(r) AS rel_type, properties(r) AS props
-        """
+            # Handle relationship property matching
+            prop_conditions = {
+                k: v for k, v in conditions.items()
+                if k not in ["u", "v", "relation_type"]
+            }
+            for key, value in prop_conditions.items():
+                param_name = f"prop_val_{param_idx}"
+                # Use backticks for property names
+                where_clauses.append(f"r.`{key}` = ${param_name}")
+                params[param_name] = value
+                param_idx += 1
 
-        try:
-            results = await self._execute_query(query, params)
-            # Define EdgeID for Neo4j as a tuple for consistency with base class expectations
-            # (u_id, v_id, type, props_dict)
-            edge_list = [
-                (record['u_id'], record['v_id'], record['rel_type'], dict(record['props']))
-                for record in results
-                if record['u_id'] is not None and record['v_id'] is not None and record['rel_type'] is not None
-            ]
-            return edge_list # type: ignore # Ignore type hint mismatch temporarily if EdgeID is stricter
-        except Exception:
-            return []
+            # Construct query
+            where_clause_str = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
+            query = f"""
+            MATCH {a_match}-{rel_match}->{b_match}
+            {where_clause_str}
+            RETURN a.node_id AS u_id, b.node_id AS v_id, type(r) AS rel_type, properties(r) AS props
+            """
+            # --- Added Logging for REMEMBERS ---
+            if is_remembers_query:
+                logger.debug(f"Executing REMEMBERS query: {query} with params: {params}")
+            # --- End specific log ---
+
+            try:
+                results = await self._execute_query(query, params)
+                # Define EdgeID for Neo4j as a tuple for consistency with base class expectations
+                # (u_id, v_id, type, props_dict)
+                edge_list = [
+                    (record['u_id'], record['v_id'], record['rel_type'], dict(record['props']))
+                    for record in results
+                    if record['u_id'] is not None and record['v_id'] is not None and record['rel_type'] is not None
+                ]
+                # --- Added Logging for REMEMBERS ---
+                if is_remembers_query:
+                    logger.debug(f"REMEMBERS query returned {len(edge_list)} edges.")
+                # --- End specific log ---
+                return edge_list # type: ignore # Ignore type hint mismatch temporarily if EdgeID is stricter
+            except Exception as e:
+                # Log specific failure for REMEMBERS queries
+                if is_remembers_query:
+                    logger.error(f"REMEMBERS query failed for conditions: {conditions}", exc_info=True)
+                else:
+                    # Log generic failure for other find_edges queries
+                    logger.error(f"find_edges failed for conditions: {conditions}", exc_info=True)
+                return []
 
     # --- Graph Operations ---
 
