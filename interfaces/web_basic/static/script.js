@@ -4,7 +4,7 @@
 const turnNumberSpan = document.getElementById('turn-number');
 const scenarioNameSpan = document.getElementById('scenario-name');
 const scenarioDescSpan = document.getElementById('scenario-desc');
-const scenarioSelect = document.getElementById('scenario-select'); // Need to populate this later
+const scenarioSelect = document.getElementById('scenario-select');
 const loadScenarioBtn = document.getElementById('load-scenario-btn');
 const loadStatusDiv = document.getElementById('load-status');
 const locationDescriptionPre = document.getElementById('location-description');
@@ -14,8 +14,11 @@ const outputContentPre = document.getElementById('output-content');
 const agentListUl = document.getElementById('agent-list');
 
 // --- API Base URL ---
-// Assuming API is served from the root and routes are under /api/v1
 const API_BASE = '/api/v1';
+
+// --- WebSocket ---
+let socket = null; // Variable to hold the WebSocket connection
+let currentScenarioName = null; // Store current scenario to avoid unnecessary refreshes
 
 // --- Helper Functions ---
 
@@ -24,19 +27,16 @@ function logOutput(message, type = 'info') {
     const timestamp = new Date().toLocaleTimeString();
     const logEntry = document.createElement('div');
     logEntry.textContent = `[${timestamp}] ${message}`;
-    if (type === 'error') {
-        logEntry.style.color = '#ce9178'; // Match error color in CSS
-        logEntry.style.fontWeight = 'bold';
-    } else if (type === 'command') {
-        logEntry.style.color = '#9cdcfe'; // Blueish for commands
-        logEntry.style.fontStyle = 'italic';
-    } else if (type === 'response') {
-        // Default color is fine for responses for now
-    }
-    // Add to top and scroll
+    if (type === 'error') { logEntry.style.color = '#ce9178'; logEntry.style.fontWeight = 'bold'; }
+    else if (type === 'command') { logEntry.style.color = '#9cdcfe'; logEntry.style.fontStyle = 'italic'; }
+    else if (type === 'event') { logEntry.style.color = '#4ec9b0'; } // Teal for events
+    else if (type === 'dialogue') { logEntry.style.color = '#dcdcaa'; } // Yellow for dialogue
+    // Insert at the top
     outputContentPre.insertBefore(logEntry, outputContentPre.firstChild);
-    // Simple scroll logic (optional: improve later)
-    // outputContentPre.scrollTop = 0;
+    // Limit log length (optional)
+    while (outputContentPre.childElementCount > 100) {
+         outputContentPre.removeChild(outputContentPre.lastChild);
+     }
 }
 
 // Function to update simulation status display
@@ -51,11 +51,20 @@ function updateStatusDisplay(statusData) {
 // Function to update scenario display
 function updateScenarioDisplay(scenarioData) {
     if (scenarioData) {
+        currentScenarioName = scenarioData.scenario_name; // Update global track
         scenarioNameSpan.textContent = scenarioData.scenario_name ?? 'None Loaded';
         scenarioDescSpan.textContent = scenarioData.description ?? 'N/A';
+        // --- CORRECTED CHECK ---
+        // Check scenarioData.scenario_name, not a potentially undefined global 'scenarioName'
+        if(scenarioData.scenario_name && scenarioSelect.querySelector(`option[value="${scenarioData.scenario_name}"]`)) {
+            scenarioSelect.value = scenarioData.scenario_name;
+        }
+        // --- END CORRECTION ---
     } else {
+        // ... (error handling as before) ...
         scenarioNameSpan.textContent = 'Error';
         scenarioDescSpan.textContent = '';
+        currentScenarioName = null; // Reset global track on error
     }
 }
 
@@ -65,12 +74,12 @@ function updateAgentList(agents) {
     if (agents && agents.length > 0) {
         agents.forEach(agent => {
             const li = document.createElement('li');
-            // TODO: Add click handler later to show agent details
+            // TODO: Add click handler later to show full agent details
             li.textContent = `${agent.name || agent.node_id} (${agent.node_id})`;
-            li.dataset.agentId = agent.node_id; // Store ID for potential clicks
+            li.dataset.agentId = agent.node_id;
             agentListUl.appendChild(li);
         });
-    } else if (Array.isArray(agents)) { // Check if it's an empty array
+    } else if (Array.isArray(agents)) {
          const li = document.createElement('li');
          li.textContent = 'No agents registered.';
          li.style.fontStyle = 'italic';
@@ -84,15 +93,128 @@ function updateAgentList(agents) {
     }
 }
 
-// Function to update location description
-function updateLocationDisplay(commandResponse) {
-    if (commandResponse && commandResponse.status.includes("success")) {
-        locationDescriptionPre.textContent = commandResponse.message ?? 'Could not get location description.';
-    } else if (commandResponse && commandResponse.message) {
-        locationDescriptionPre.textContent = `Error: ${commandResponse.message}`;
+// Function to update location description display
+function updateLocationDisplay(text) {
+    locationDescriptionPre.textContent = text ?? 'Error fetching location.';
+}
+
+
+// --- WebSocket Functions ---
+function connectWebSocket() {
+    if (socket && socket.readyState === WebSocket.OPEN) {
+        console.log("WebSocket already open.");
+        return;
     }
-    else {
-         locationDescriptionPre.textContent = 'Error fetching location.';
+    const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsUrl = `${wsProtocol}//${window.location.host}/ws/events`;
+
+    logOutput(`Connecting WebSocket to ${wsUrl}...`, 'info');
+    socket = new WebSocket(wsUrl);
+
+    socket.onopen = (event) => {
+        logOutput('WebSocket connection established.', 'info');
+        console.log('WebSocket open:', event);
+    };
+
+    socket.onmessage = (event) => {
+        try {
+            const messageData = JSON.parse(event.data);
+            console.log('WebSocket message received:', messageData);
+            handleWebSocketMessage(messageData);
+        } catch (error) {
+            logOutput(`Error parsing WebSocket message: ${error}`, 'error');
+            console.error('WebSocket message parse error:', error, 'Data:', event.data);
+        }
+    };
+
+    socket.onerror = (event) => {
+        logOutput('WebSocket error occurred. Check console.', 'error');
+        console.error('WebSocket error:', event);
+    };
+
+    socket.onclose = (event) => {
+        logOutput(`WebSocket connection closed. Code: ${event.code}. Reason: ${event.reason || 'N/A'}`, event.wasClean ? 'info' : 'error');
+        console.log('WebSocket closed:', event);
+        socket = null;
+        // Optional: Implement robust reconnection logic here if needed
+    };
+}
+
+function handleWebSocketMessage(message) {
+    const eventType = message.event_type;
+    const payload = message.payload;
+
+    if (!eventType || payload === undefined) { // Check if payload exists, even if null
+        logOutput(`Received malformed WebSocket message: ${JSON.stringify(message)}`, 'error');
+        return;
+    }
+
+    logOutput(`EVENT: ${eventType}`, 'event');
+
+    // Handle specific events to update UI
+    switch (eventType) {
+        case 'TURN_START':
+        case 'TURN_END':
+            if (payload && payload.turn !== undefined) {
+                 turnNumberSpan.textContent = payload.turn;
+            }
+            break;
+        case 'AGENT_SAID':
+            if (payload) {
+                logOutput(`${payload.agent_id || 'Unknown'}: ${payload.message || '...'}`, 'dialogue');
+            }
+            break;
+        case 'ENTITY_EXAMINED':
+            if (payload) {
+                 logOutput(`${payload.agent_id} examines ${payload.target_id}: "${payload.description}"`, 'info');
+                 // Could update a dedicated "examine result" panel here instead of log
+            }
+            break;
+        case 'ITEM_PICKED_UP':
+            if(payload) {
+                 logOutput(`${payload.agent_id} picked up ${payload.item_id}.`, 'info');
+                 // Optimistically update UI or trigger API refresh
+                 fetchAgents(); // Refresh agent list/status which includes inventory
+                 fetchInitialLook(); // Refresh location view (item gone)
+            }
+            break;
+        case 'ITEM_DROPPED':
+            if(payload) {
+                 logOutput(`${payload.agent_id} dropped ${payload.item_id}.`, 'info');
+                 fetchAgents(); // Refresh agent list/status
+                 fetchInitialLook(); // Refresh location view (item appears)
+            }
+            break;
+        case 'CHEST_UNLOCKED': // Example custom event
+            if(payload) {
+                 logOutput(`${payload.agent_id} unlocked ${payload.target_id} with ${payload.item_id}!`, 'event');
+                 fetchInitialLook(); // Refresh location view (chest desc might change)
+            }
+            break;
+        case 'AGENT_ACTION_EXECUTED':
+            // Could log summary, or update agent status display if we add one
+            console.debug(`Action executed: ${payload?.agent_id} - ${payload?.action_type} (Success: ${payload?.success})`);
+            if(payload && !payload.success && payload.error) {
+                logOutput(`Action Failed (${payload.agent_id} ${payload.action_type}): ${payload.error}`, 'error');
+            }
+             // Refresh view after potentially state-changing actions if needed,
+             // but specific events above are better targets
+             // if (payload.success && (payload.action_type === 'MOVE' || payload.action_type === 'DROP')) {
+             //      fetchInitialLook();
+             // }
+            break;
+        case 'SCENARIO_LOADED':
+            logOutput(`Scenario loaded via WebSocket: ${payload?.scenario_name} (Success: ${payload?.success})`, payload?.success ? 'info' : 'error');
+            // If load successful AND it's different from current, refresh UI fully
+            if(payload?.success && payload.scenario_name !== currentScenarioName) {
+                initializeUI();
+            } else if (!payload?.success){
+                 // Maybe just update scenario display to show error?
+                 updateScenarioDisplay({ scenario_name: payload?.scenario_name, description: `Load failed: ${payload?.error}` });
+            }
+            break;
+        default:
+            console.log("Unhandled event type via WebSocket:", eventType, payload);
     }
 }
 
@@ -107,7 +229,7 @@ async function fetchSimulationStatus() {
         updateStatusDisplay(data);
     } catch (error) {
         console.error('Error fetching simulation status:', error);
-        updateStatusDisplay(null); // Indicate error
+        updateStatusDisplay(null);
         logOutput(`Error fetching simulation status: ${error.message}`, 'error');
     }
 }
@@ -138,18 +260,24 @@ async function fetchAgents() {
     }
 }
 
-// Fetch initial "look"
 async function fetchInitialLook() {
-     locationDescriptionPre.textContent = 'Looking around...';
+     // Only update display, don't log "Looking around..." to main log
+     // locationDescriptionPre.textContent = 'Looking around...';
      try {
          const response = await fetch(`${API_BASE}/command`, {
              method: 'POST',
              headers: { 'Content-Type': 'application/json' },
-             body: JSON.stringify({ command_type: 'look', text: 'look' })
+             body: JSON.stringify({ command_type: 'look', text: 'look' }) // Assuming 'look' maps to LOOK_API now
          });
          if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
          const data = await response.json();
-         updateLocationDisplay(data);
+         // Check if the look command was handled successfully by the API
+         if(data.status.includes("success")) {
+             updateLocationDisplay(data.message);
+         } else {
+             updateLocationDisplay(`Look failed: ${data.message || data.error || 'Unknown error'}`);
+             logOutput(`Look command failed: ${data.message || data.error}`, 'error');
+         }
      } catch (error) {
          console.error('Error fetching initial look:', error);
          updateLocationDisplay(null);
@@ -157,165 +285,111 @@ async function fetchInitialLook() {
      }
  }
 
-// Function to send a command
 async function sendCommand(commandText) {
-    if (!commandText.trim()) return; // Ignore empty commands
-
-    logOutput(`> ${commandText}`, 'command'); // Log user command
-    commandInput.disabled = true; // Disable input while processing
+    if (!commandText.trim()) return;
+    logOutput(`> ${commandText}`, 'command');
+    commandInput.disabled = true;
     sendCommandBtn.disabled = true;
-    locationDescriptionPre.textContent = 'Processing command...'; // Indicate processing
 
-    // Determine command type (simple logic for now)
-    // TODO: Improve command parsing (e.g., handle 'go north' as MOVE)
-    let commandType = "text_input"; // Default to text input
+    // Command type detection can remain basic, as the endpoint now handles parsing
+    let commandType = "text_input"; // Let endpoint figure it out mostly
     const lowerCmd = commandText.toLowerCase().trim();
-    const commandParts = lowerCmd.split(' ');
-    const verb = commandParts[0];
-
-    if (verb === 'look') {
-        commandType = 'look';
-    } else if (verb === 'go' || verb === 'move') {
-        commandType = 'move'; // Need to extract direction later
-    } else if (verb === 'examine' || verb === 'x') {
-        commandType = 'examine'; // Need target
-    } else if (verb === 'get' || verb === 'take' || verb === 'pickup') {
-         commandType = 'pickup'; // Need target
-    } else if (verb === 'drop') {
-         commandType = 'drop'; // Need target
-    } else if (verb === 'use') {
-         commandType = 'use'; // Need target and on_target
-    }
-    // Add more complex parsing here later...
+    const verb = lowerCmd.split(' ')[0];
+    if (verb === 'look') commandType = 'look'; // Send type hint for direct handling
+    if (verb === 'inventory' || verb === 'i') commandType = 'inventory'; // Send type hint
 
     try {
         const response = await fetch(`${API_BASE}/command`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ command_type: commandType, text: commandText }) // Send original text
+            body: JSON.stringify({ command_type: commandType, text: commandText })
         });
         if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
         const data = await response.json();
 
-        logOutput(`${data.message || 'No message received.'}`, 'response');
+        // Log the immediate response from the API command endpoint
+        logOutput(`API Response: ${data.message || 'No message received.'} (Status: ${data.status})`, data.status.includes('error') ? 'error' : 'response');
 
-        // Update location display ONLY if the command was 'look' and successful
-        if (commandType === 'look' && data.status.includes("success")) {
-             updateLocationDisplay(data);
-        } else {
-             // If it wasn't 'look', maybe refresh location after a short delay?
-             // Or wait for WebSocket push (future)
-             // For now, just fetch look again after other commands
-             await new Promise(resolve => setTimeout(resolve, 200)); // Small delay
-             await fetchInitialLook(); // Refresh view after action
-        }
-         // Refresh status and agents after any command
-        await fetchSimulationStatus();
-        await fetchAgents();
-
+        // No automatic refresh needed here - rely on WebSocket events for state changes
 
     } catch (error) {
         console.error('Error sending command:', error);
         logOutput(`Error sending command: ${error.message}`, 'error');
-        // Still try to refresh location on error
-        await fetchInitialLook();
     } finally {
-        commandInput.disabled = false; // Re-enable input
+        commandInput.disabled = false;
         sendCommandBtn.disabled = false;
-        commandInput.value = ''; // Clear input
+        commandInput.value = '';
         commandInput.focus();
     }
 }
 
-// Function to load a scenario
 async function loadScenario() {
     const scenarioName = scenarioSelect.value;
     if (!scenarioName) {
-        loadStatusDiv.textContent = 'Please select a scenario.';
-        return;
+        loadStatusDiv.textContent = 'Please select a scenario.'; return;
     }
-
     loadStatusDiv.textContent = `Loading scenario '${scenarioName}'...`;
-    loadScenarioBtn.disabled = true;
-    scenarioSelect.disabled = true;
-
+    loadScenarioBtn.disabled = true; scenarioSelect.disabled = true;
     try {
         const response = await fetch(`${API_BASE}/scenarios/load/${scenarioName}`, { method: 'POST' });
         const data = await response.json();
-
-        if (!response.ok || !data.success) {
-             throw new Error(data.error || `HTTP error! status: ${response.status}`);
-        }
-
+        if (!response.ok || !data.success) { throw new Error(data.error || `HTTP error! status: ${response.status}`); }
         loadStatusDiv.textContent = data.message || `Scenario '${scenarioName}' loaded.`;
-        logOutput(`Loaded scenario: ${scenarioName}`, 'info');
-
-        // Refresh UI after successful load
-        await new Promise(resolve => setTimeout(resolve, 500)); // Give server time to restart/load
-        await initializeUI(); // Re-fetch all initial data
-
+        // Don't call initializeUI here - wait for SCENARIO_LOADED event via WebSocket
     } catch (error) {
         console.error('Error loading scenario:', error);
+        // Use the value from the select input, not the undefined variable
+        const scenarioValue = scenarioSelect.value;
         loadStatusDiv.textContent = `Error loading scenario: ${error.message}`;
-        logOutput(`Error loading scenario ${scenarioName}: ${error.message}`, 'error');
+        logOutput(`Error loading scenario ${scenarioValue || 'selected'}: ${error.message}`, 'error'); // Use scenarioValue
     } finally {
          loadScenarioBtn.disabled = false;
          scenarioSelect.disabled = false;
-         // Clear status message after a delay
          setTimeout(() => { loadStatusDiv.textContent = ''; }, 5000);
     }
 }
 
-// Function to populate scenario dropdown (basic example - assumes known dirs)
-// TODO: Fetch available scenarios from an API endpoint later
+// Function to populate scenario dropdown
 function populateScenarios() {
-    // Hardcoded for now - replace with API call when available
-    const scenarios = ['simple_adventure', 'minimal_test'];
+    // TODO: Replace with API call: GET /api/v1/scenarios/list
+    const scenarios = ['simple_adventure', 'minimal_test']; // Hardcoded for now
+    while (scenarioSelect.options.length > 1) { scenarioSelect.remove(1); } // Clear old options
     scenarios.forEach(name => {
         const option = document.createElement('option');
         option.value = name;
-        option.textContent = name.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()); // Basic formatting
+        option.textContent = name.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
         scenarioSelect.appendChild(option);
     });
 }
 
-
 // --- Initialization ---
 async function initializeUI() {
-    logOutput('Initializing UI...');
+    logOutput('Initializing UI...', 'info');
     locationDescriptionPre.textContent = 'Fetching initial state...';
-    agentListUl.innerHTML = '<li>Fetching agents...</li>'; // Clear previous state
+    agentListUl.innerHTML = '<li>Fetching agents...</li>';
 
-    // Populate scenario dropdown (static for now)
-    // Clear existing options except the placeholder
-    while (scenarioSelect.options.length > 1) {
-        scenarioSelect.remove(1);
-    }
-    populateScenarios();
+    populateScenarios(); // Populate dropdown
 
+    // Establish WebSocket connection FIRST
+    connectWebSocket();
 
-    // Fetch initial data in parallel
+    // Fetch initial state via REST API
+    // Add slight delay to allow WebSocket connection to potentially establish
+    await new Promise(resolve => setTimeout(resolve, 100));
     await Promise.all([
         fetchSimulationStatus(),
         fetchCurrentScenario(),
         fetchAgents(),
-        fetchInitialLook() // Get initial location view
+        fetchInitialLook()
     ]);
-    logOutput('UI Initialized.');
+
+    logOutput('UI Initialized.', 'info');
     commandInput.focus();
 }
 
 // --- Event Listeners ---
-sendCommandBtn.addEventListener('click', () => {
-    sendCommand(commandInput.value);
-});
-
-commandInput.addEventListener('keypress', (event) => {
-    if (event.key === 'Enter') {
-        sendCommand(commandInput.value);
-    }
-});
-
+sendCommandBtn.addEventListener('click', () => { sendCommand(commandInput.value); });
+commandInput.addEventListener('keypress', (event) => { if (event.key === 'Enter') { sendCommand(commandInput.value); } });
 loadScenarioBtn.addEventListener('click', loadScenario);
 
 // --- Run Initialization on Page Load ---
