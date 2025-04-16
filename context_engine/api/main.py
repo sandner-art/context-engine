@@ -11,7 +11,8 @@ from .schemas import HealthResponse # Base schemas
 # Import endpoint routers
 from .endpoints import command # Existing command router
 from .endpoints import kg_inspector # KG inspection router
-from .endpoints import simulation_state # --- Import the new sim router ---
+from .endpoints import simulation_state # Simulation/Agent router
+from .endpoints import scenario_manager # --- Import the new scenario router ---
 
 # Import engine components needed for initialization and state management
 from ..config_loader import load_config, EngineSettings # EngineSettings might be needed explicitly later
@@ -29,6 +30,7 @@ async def lifespan(app: FastAPI):
     """
     Manages lifecycle events for the FastAPI application. Initializes the
     Core Engine (which now starts the SimLoop) and stops it on shutdown.
+    Loads an initial scenario ('simple_adventure' by default).
     """
     # Use print for initial message as logging might not be fully configured yet
     print(f"INFO:     Starting Context-Engine API lifespan... (PID: {os.getpid()})") # Added PID for clarity if multiple workers run
@@ -41,21 +43,18 @@ async def lifespan(app: FastAPI):
         app.state.engine = engine_instance # Store engine instance in app state
 
         # Engine.start() now loads scenario, starts EventBus, AgentManager, AND SimulationLoop
-        # Make scenario name potentially configurable later
-        scenario_to_load = "simple_adventure"
-        logger.info(f"Starting engine and loading scenario '{scenario_to_load}' for API...")
-        await engine_instance.start(scenario_name=scenario_to_load) # This now starts the loop too
+        # Load an initial scenario on startup
+        initial_scenario_to_load = "simple_adventure" # Make configurable later if needed
+        logger.info(f"Starting engine and loading initial scenario '{initial_scenario_to_load}' for API...")
+        await engine_instance.start(scenario_name=initial_scenario_to_load) # This now starts the loop too
 
         # Check if started correctly (optional but recommended)
         if not engine_instance._is_running:
             logger.error("Engine failed to set its running flag during API lifespan setup.")
-            # Decide how to handle - maybe raise error to stop API startup?
-            # raise RuntimeError("Engine failed to start required components")
         if not engine_instance.simulation_loop._is_running:
              logger.warning("Simulation Loop did not start automatically during API lifespan setup.")
-             # Depending on requirements, this might be an error or just a warning
 
-        logger.info("Core Engine initialized, scenario loaded, simulation loop should be running.")
+        logger.info("Core Engine initialized, initial scenario loaded, simulation loop should be running.")
 
     except Exception as e:
          # Ensure logging is available for this critical error
@@ -131,7 +130,8 @@ async def health_check(request: Request):
 # Add routers from endpoint modules with prefixes
 app.include_router(command.router, prefix="/api/v1", tags=["Commands"])
 app.include_router(kg_inspector.router, prefix="/api/v1", tags=["Knowledge Graph"])
-app.include_router(simulation_state.router, prefix="/api/v1") # Add the new router (tags defined within it)
+app.include_router(simulation_state.router, prefix="/api/v1") # Tags defined in sim router
+app.include_router(scenario_manager.router, prefix="/api/v1") # Add the scenario router
 # --- End Include Routers ---
 
 

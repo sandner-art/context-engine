@@ -1,0 +1,103 @@
+# examples/minimal_test/scenario.yaml`
+
+scenario_id: minimal_scifi_test_v1
+description: A slightly depressing, bureaucratic sci-fi corridor with a tired hauler and an overly dedicated cleaning bot.
+
+nodes:
+  # Player Character
+  - node_id: player_dave
+    type: Character
+    data:
+      name: "Cargo Hauler Dave"
+      hp: 110 # Slightly worn down
+      current_state: "idle"
+      mood: "Resigned"
+      goals: ["Find the nearest 'Caff-Stat' dispenser", "Offload package MX-7 (recipient unknown)"]
+
+  # NPC Microbot
+  - node_id: microbot_734
+    type: Character # Representing as a character for interaction logic
+    data:
+      name: "Unit 734"
+      hp: 5 # Very fragile
+      current_state: "cleaning"
+      mood: "Programmatically Cheerful"
+      goals: ["Maintain corridor cleanliness to Standard 8.3b", "Report protein-based lifeforms deviating from designated walkways"]
+
+  # Location 1: Corridor
+  - node_id: corridor_c47b
+    type: Location
+    data:
+      name: "Corridor C-47b"
+      description: "A sterile, excessively brightly-lit corridor plated in dull grey synth-metal. The faint smell of ozone and 'Standard Issue Floor Sanitizer #3' hangs heavy. A MegaCorp logo glitches occasionally on a wall panel near a scuff mark the cleaning bot is meticulously ignoring."
+      # Exits defined by CONNECTS_TO edges
+
+  # Location 2: Maintenance Access
+  - node_id: maint_access_09
+    type: Location
+    data:
+      name: "Maintenance Access 09"
+      description: "A cramped alcove filled with humming machinery and dangling wires. A faint buzzing sound emanates from a ventilation shaft. Smells faintly of burnt circuits."
+      # Exits defined by CONNECTS_TO edges
+
+  # Item 1: Data Chip
+  - node_id: datachip_menus
+    type: Item
+    data:
+      name: "Data Chip (Cafeteria Menus)"
+      description: "A standard MegaCorp data chip, slightly sticky. Label: 'Cafeteria Menu Cycle - Week 27b (Revised)(Approved)(FINAL_v3) - DO NOT DISTRIBUTE'."
+      weight: 0.01
+      state: "readable" # Example state
+
+  # Item 2: Spillage
+  - node_id: spillage_nutrient
+    type: Item # Modeling spillage as an 'item' for interaction/cleaning target
+    data:
+      name: "Nutrient Paste Spillage"
+      description: "A beige, gelatinous puddle slowly congealing on the floor. It vaguely resembles oatmeal left out overnight."
+      weight: 0 # Immovable
+      state: "unclean"
+
+edges:
+  # --- Entity Locations ---
+  - u: player_dave
+    v: corridor_c47b
+    type: LOCATED_IN
+    data: {}
+
+  - u: microbot_734
+    v: corridor_c47b
+    type: LOCATED_IN
+    data: {}
+
+  - u: datachip_menus
+    v: corridor_c47b
+    type: LOCATED_IN # Chip is on the floor
+    data: {}
+
+  - u: spillage_nutrient
+    v: corridor_c47b
+    type: LOCATED_IN # Spillage is on the floor
+    data: {}
+
+  # --- Location Connections ---
+  - u: corridor_c47b
+    v: maint_access_09
+    type: CONNECTS_TO
+    data:
+      direction: "west" # Arbitrary direction for example
+      description: "A small maintenance hatch is set into the west wall."
+
+  - u: maint_access_09
+    v: corridor_c47b
+    type: CONNECTS_TO
+    data:
+      direction: "east" # Return direction
+      description: "The hatch leads back out to the main corridor."
+
+  # --- Optional: Initial Relationships ---
+  # Example: Microbot is tasked with cleaning the specific spillage
+  # - u: microbot_734
+  #   v: spillage_nutrient
+  #   type: TARGETING
+  #   data: { reason: "Sanitize contamination per Standard 8.3b" }

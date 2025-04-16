@@ -72,6 +72,14 @@ class AgentStatusResponse(BaseModel):
     inventory: List[AgentInventoryItem] = Field([], description="Items currently held by the agent.")
     error: Optional[str] = None
 
-# --- Scenario Schemas (Add later) ---
-# class ScenarioLoadResponse(...)
-# class CurrentScenarioResponse(...)
+# --- NEW Scenario Schemas ---
+class ScenarioLoadResponse(BaseModel):
+    scenario_name: str
+    success: bool
+    message: Optional[str] = None
+    error: Optional[str] = None
+
+class CurrentScenarioResponse(BaseModel):
+    scenario_name: Optional[str] = None
+    description: Optional[str] = None
+    # Could add more details later if needed

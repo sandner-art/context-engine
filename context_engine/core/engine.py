@@ -8,15 +8,23 @@ from typing import Optional, Any, Dict
 
 # --- Section 1: Imports ---
 from context_engine.config_loader import load_config, EngineSettings
-from context_engine.kg.base import BaseKnowledgeGraph # NodeID, EdgeID, NodeData, EdgeData implied
+from context_engine.kg.base import BaseKnowledgeGraph
 from context_engine.llm.base import BaseLLMClient
 from context_engine.kg.memory import MemoryKnowledgeGraph
-from context_engine.kg.neo4j import Neo4jKnowledgeGraph
-from context_engine.llm.clients.ollama import OllamaClient
-# from context_engine.llm.clients.openai_api import OpenAIClient
+# Import Neo4j conditionally or handle ImportErrors later if making it truly optional
+try:
+    from context_engine.kg.neo4j import Neo4jKnowledgeGraph
+    NEO4J_AVAILABLE = True
+except ImportError:
+    NEO4J_AVAILABLE = False
+    Neo4jKnowledgeGraph = None # Define as None if import fails
+# from context_engine.llm.clients.ollama import OllamaClient # LLM selection logic needed
+# Import specific LLM client based on config later
+from context_engine.llm.clients.ollama import OllamaClient # Keep Ollama default for now
+
 from .event_bus import EventBus
 from context_engine.agents.agent_manager import AgentManager
-from .simulation_loop import SimulationLoop # SimulationLoop now needs AgentManager/EventBus
+from .simulation_loop import SimulationLoop
 # --- End Section 1 ---
 
 logger = logging.getLogger(__name__)
@@ -25,18 +33,15 @@ logger = logging.getLogger(__name__)
 class Engine:
     """
     Main orchestrator for the Context-Engine simulation.
-    Initializes components (Config, KG, LLM, EventBus, AgentManager, SimLoop),
-    manages startup/shutdown, loads scenarios, and holds references to core components.
+    Initializes components, manages startup/shutdown, loads scenarios.
     """
     def __init__(self):
         logger.info("Initializing Context-Engine...")
         self.settings: EngineSettings = load_config()
         self.event_bus = EventBus()
-        self.kg: BaseKnowledgeGraph = self._initialize_kg()
+        self.kg: BaseKnowledgeGraph = self._initialize_kg() # Must happen before LLM/AgentManager if they need KG
         self.llm_client: BaseLLMClient = self._initialize_llm()
-        # AgentManager needs EventBus, KG, LLM
         self.agent_manager = AgentManager(self.settings, self.event_bus, self.kg, self.llm_client)
-        # SimulationLoop now needs EventBus and AgentManager
         self.simulation_loop = SimulationLoop(self.settings, self.event_bus, self.agent_manager)
         self._is_running = False
         self.current_scenario_data: Optional[Dict[str, Any]] = None
@@ -44,39 +49,41 @@ class Engine:
 
     def _initialize_kg(self) -> BaseKnowledgeGraph:
         """Initializes the Knowledge Graph instance based on settings."""
-        # Logging the type BEFORE the decision might be helpful
-        logger.info(f"Initializing Knowledge Graph based on settings.kg.type: '{self.settings.kg.type}'")
+        kg_type = self.settings.kg.type
+        logger.info(f"Initializing Knowledge Graph based on settings.kg.type: '{kg_type}'")
         try:
-            # --- Check this condition carefully ---
-            if self.settings.kg.type == "neo4j":
-                 logger.info("Attempting to initialize Neo4jKnowledgeGraph...")
-                 # Check if settings are sufficient
-                 if not all([self.settings.kg.neo4j_uri, self.settings.kg.neo4j_user, self.settings.kg.neo4j_password]):
-                      logger.error("Neo4j settings missing (URI, user, or password). Falling back to MemoryKG.")
-                      return MemoryKnowledgeGraph() # Fallback
-                 try:
-                     # Instantiate Neo4j KG
-                     neo4j_kg = Neo4jKnowledgeGraph(self.settings.kg)
-                     # Optional: Verify connection immediately? Requires making init async or running verify here.
-                     # For now, let's assume init succeeds if no exception.
-                     logger.info("Neo4jKnowledgeGraph initialized successfully.")
-                     return neo4j_kg
-                 except Exception as neo4j_e:
-                     logger.exception(f"Failed to initialize Neo4jKnowledgeGraph: {neo4j_e}. Falling back to MemoryKG.")
-                     return MemoryKnowledgeGraph() # Fallback on specific Neo4j init error
+            if kg_type == "neo4j":
+                if not NEO4J_AVAILABLE:
+                     logger.error("Neo4j KG type selected, but 'neo4j' package not installed or import failed. Falling back to MemoryKG.")
+                     return MemoryKnowledgeGraph()
 
-            elif self.settings.kg.type == "memory":
-                 logger.info("Initializing MemoryKnowledgeGraph.") # Changed log level
+                logger.info("Attempting to initialize Neo4jKnowledgeGraph...")
+                if not all([self.settings.kg.neo4j_uri, self.settings.kg.neo4j_user, self.settings.kg.neo4j_password]):
+                     logger.error("Neo4j settings missing (URI, user, or password). Falling back to MemoryKG.")
+                     return MemoryKnowledgeGraph()
+                try:
+                    # Ensure Neo4jKnowledgeGraph is not None before instantiating
+                    if Neo4jKnowledgeGraph:
+                        neo4j_kg = Neo4jKnowledgeGraph(self.settings.kg)
+                        # Add verify connectivity call here? Requires await, might complicate sync init
+                        logger.info("Neo4jKnowledgeGraph initialized successfully instance created.")
+                        return neo4j_kg
+                    else: # Should not happen if NEO4J_AVAILABLE is True, but safety check
+                         raise ImportError("Neo4jKnowledgeGraph class definition missing despite successful import check.")
+                except Exception as neo4j_e:
+                    logger.exception(f"Failed to initialize Neo4jKnowledgeGraph: {neo4j_e}. Falling back to MemoryKG.")
+                    return MemoryKnowledgeGraph()
+
+            elif kg_type == "memory":
+                 logger.info("Initializing MemoryKnowledgeGraph.")
                  return MemoryKnowledgeGraph()
             else:
-                 # Handle unexpected KG type
-                 logger.error(f"Unsupported KG type specified: '{self.settings.kg.type}'. Falling back to MemoryKG.")
+                 logger.error(f"Unsupported KG type specified: '{kg_type}'. Falling back to MemoryKG.")
                  return MemoryKnowledgeGraph()
 
         except Exception as e:
-            # Catch errors during the settings check or MemoryKG init
             logger.exception(f"Unexpected error during KG initialization: {e}. Falling back to MemoryKG.")
-            return MemoryKnowledgeGraph() # Ultimate fallback
+            return MemoryKnowledgeGraph()
 
     def _initialize_llm(self) -> BaseLLMClient:
         """Initializes the LLM Client instance based on settings."""
@@ -85,24 +92,27 @@ class Engine:
         try:
              # Assuming Ollama is the primary/default for now based on logs
              logger.info(f"Using OllamaClient as default LLM backend (Model: {self.settings.llm.default_model_name}).")
-             return OllamaClient(self.settings) # Pass EngineSettings
+             return OllamaClient(self.settings)
         except Exception as e:
             logger.exception(f"Failed to initialize LLM Client: {e}")
             raise RuntimeError("LLM Initialization Failed") from e
 
     async def load_scenario(self, scenario_name: str) -> bool:
-        """ Loads initial KG state from a scenario YAML file. """
+        """
+        Loads initial KG state from a scenario YAML file.
+        Clears the existing graph before loading. Returns True on success, False on failure.
+        """
         scenario_path = self.settings.scenario_dir / scenario_name / "scenario.yaml"
         logger.info(f"Attempting to load scenario '{scenario_name}' into KG type: {type(self.kg)}")
-        self.current_scenario_data = None
+        self.current_scenario_data = None # Reset scenario data
+        scenario_load_success = True # Assume success initially
 
-        if not scenario_path.is_file(): # Check file existence first
+        if not scenario_path.is_file():
             logger.error(f"Scenario file not found: {scenario_path}")
             await self.event_bus.publish("SCENARIO_LOADED", {"scenario_name": scenario_name, "success": False, "error": "File Not Found"})
             return False
 
         try:
-            # Clear should work fine
             logger.info(f"Clearing existing KG data before loading '{scenario_name}'...")
             await self.kg.clear()
             logger.debug(f"KG cleared for scenario '{scenario_name}'.")
@@ -110,12 +120,12 @@ class Engine:
             with open(scenario_path, 'r', encoding='utf-8') as f:
                 scenario_data = yaml.safe_load(f)
 
-            if not scenario_data: # Check for empty/invalid YAML
+            if not scenario_data:
                 logger.error(f"Scenario file is empty or invalid YAML: {scenario_path}")
                 await self.event_bus.publish("SCENARIO_LOADED", {"scenario_name": scenario_name, "success": False, "error": "Empty or Invalid YAML"})
                 return False
 
-            self.current_scenario_data = scenario_data
+            self.current_scenario_data = scenario_data # Store raw data
 
             # --- Load Nodes ---
             nodes_loaded = 0
@@ -125,22 +135,17 @@ class Engine:
                 for node_info in nodes_spec:
                     node_id = node_info.get("node_id")
                     data = node_info.get("data", {}) or {}
-                    # Ensure 'type' from top level is included if not in data
                     node_type = node_info.get("type")
-                    if node_type and 'type' not in data:
-                        data['type'] = node_type
+                    if node_type and 'type' not in data: data['type'] = node_type
 
                     if node_id:
                         try:
-                            # Log before adding node
                             logger.debug(f"Scenario Load: Adding node '{node_id}' with data: {data}")
                             await self.kg.add_node(node_id, data=data)
-                            # Log AFTER adding node, maybe check if it exists?
-                            # node_exists = await self.kg.has_node(node_id) # Might be slow
-                            # logger.debug(f"Scenario Load: Node '{node_id}' added. Exists check: {node_exists}")
                             nodes_loaded += 1
                         except Exception as node_e:
-                            logger.error(f"Scenario Load: FAILED to add node '{node_id}'. Error: {node_e}", exc_info=True) # Log exception
+                            logger.error(f"Scenario Load: FAILED node '{node_id}'. Error: {node_e}", exc_info=True)
+                            scenario_load_success = False # Mark as failure
                     else: logger.warning("Scenario Load: Skipping node due to missing 'node_id'.")
                 logger.info(f"Attempted loading {len(nodes_spec)} nodes, successfully added {nodes_loaded}.")
             else: logger.warning("'nodes' key not found or not a list in scenario.")
@@ -154,183 +159,167 @@ class Engine:
                      u = edge_info.get("u")
                      v = edge_info.get("v")
                      data = edge_info.get("data", {}) or {}
-                     # Ensure 'relation_type' from top level is included if not in data
-                     edge_type = edge_info.get("type") # Often used for relation type
-                     if edge_type and 'relation_type' not in data:
-                          data['relation_type'] = edge_type
+                     edge_type = edge_info.get("type")
+                     if edge_type and 'relation_type' not in data: data['relation_type'] = edge_type
 
                      if u and v:
                          try:
-                             # Log before adding edge
                              logger.debug(f"Scenario Load: Adding edge ({u})->({v}) with data: {data}")
                              await self.kg.add_edge(u, v, data=data)
-                             # Log AFTER adding edge, maybe check if it exists?
-                             # edge_exists = await self.kg.has_edge(u, v, key=data.get('relation_type')) # Check specific type
-                             # logger.debug(f"Scenario Load: Edge ({u})->({v}) type '{data.get('relation_type')}' added. Exists check: {edge_exists}")
                              edges_loaded += 1
                          except Exception as edge_e:
-                            logger.error(f"Scenario Load: FAILED to add edge ({u})->({v}). Error: {edge_e}", exc_info=True) # Log exception
+                            logger.error(f"Scenario Load: FAILED edge ({u})->({v}). Error: {edge_e}", exc_info=True)
+                            scenario_load_success = False # Mark as failure
                      else: logger.warning("Scenario Load: Skipping edge due to missing 'u' or 'v'.")
                  logger.info(f"Attempted loading {len(edges_spec)} edges, successfully added {edges_loaded}.")
             else: logger.warning("'edges' key not found or not a list in scenario.")
 
-            # Final check - were nodes/edges actually loaded?
-            if nodes_loaded == 0 and edges_loaded == 0 and (nodes_spec or edges_spec):
-                 logger.error("Scenario specified nodes/edges, but none were successfully added to the KG!")
-                 # Fall through to publish failure?
+            # --- Final check based on success flag ---
+            if not scenario_load_success:
+                 logger.error(f"One or more errors occurred during scenario '{scenario_name}' loading. Load failed.")
+                 await self.event_bus.publish("SCENARIO_LOADED", {"scenario_name": scenario_name, "success": False, "error": "Errors during node/edge creation"})
+                 # Clear potentially partial load? Or leave as is? Let's leave as is for debugging.
+                 # await self.kg.clear()
+                 # self.current_scenario_data = None
+                 return False # Return explicit failure
 
-            logger.info(f"Scenario '{scenario_name}' loading process completed into KG.")
+            logger.info(f"Scenario '{scenario_name}' loading process completed successfully into KG.")
             await self.event_bus.publish("SCENARIO_LOADED", {"scenario_name": scenario_name, "success": True})
-            return True
-
-        # Error Handling remains the same..
+            return True # Return True only if everything succeeded
 
         except yaml.YAMLError as e:
              logger.exception(f"Error parsing scenario YAML file {scenario_path}: {e}")
              await self.event_bus.publish("SCENARIO_LOADED", {"scenario_name": scenario_name, "success": False, "error": "YAML Parsing Error"})
              return False
         except Exception as e:
-             logger.exception(f"Error processing scenario '{scenario_name}' during KG loading: {e}")
-             await self.event_bus.publish("SCENARIO_LOADED", {"scenario_name": scenario_name, "success": False, "error": "KG Loading Error"})
+             logger.exception(f"General Error processing scenario '{scenario_name}': {e}")
+             await self.event_bus.publish("SCENARIO_LOADED", {"scenario_name": scenario_name, "success": False, "error": f"Unexpected KG Loading Error: {e}"})
              return False
 
-    async def start(self, scenario_name: Optional[str] = None):
+    async def start(self, scenario_name: Optional[str] = None) -> bool: # <<< Return boolean
         """
-        Initializes and starts core engine components (Event Bus, Agent Manager, Simulation Loop)
-        and loads a scenario if specified.
+        Initializes and starts core engine components (Event Bus, Agent Manager, Simulation Loop).
+        Loads a scenario if specified. Returns True on full success, False otherwise.
+        Handles stopping existing simulation loop if called again.
         """
         if self._is_running:
-            logger.warning("Engine start requested but is already running.")
-            return
+            logger.info("Engine start requested but already running. Stopping existing simulation first...")
+            # Ensure previous loop is stopped before restarting
+            await self.simulation_loop.stop()
+            # Do we need to stop/restart agent manager too? Maybe if agents depend on scenario.
+            await self.agent_manager.stop_manager()
+            self._is_running = False # Mark as not running before restart attempt
 
-        logger.info("Starting core engine components (Event Bus, Agent Manager, Simulation Loop)...")
+        logger.info("Starting core engine components...")
+        load_success = True # Assume success unless scenario load fails
         try:
-            # Start Event Bus first as others depend on it
-            await self.event_bus.start()
+            # Start Event Bus first
+            await self.event_bus.start() # Should be safe to call if already started? Check EventBus.start()
             # Start Agent Manager (subscribes to events)
-            await self.agent_manager.start_manager()
+            await self.agent_manager.start_manager() # Needs to re-subscribe after stop
 
-            # Load scenario *after* Agent Manager is subscribed to SCENARIO_LOADED
+            # Load scenario *after* Agent Manager is subscribed
             if scenario_name:
                 logger.info(f"Loading scenario '{scenario_name}'...")
-                load_success = await self.load_scenario(scenario_name)
+                load_success = await self.load_scenario(scenario_name) # <<< Capture result
                 if not load_success:
-                    logger.error(f"Failed to load scenario '{scenario_name}'. Engine start aborted.")
-                    # Attempt cleanup even if start failed
-                    await self.stop()
-                    return
-                # Allow time for SCENARIO_LOADED event to be processed by AgentManager
+                    logger.error(f"Failed to load scenario '{scenario_name}'. Engine start failed.")
+                    await self.stop() # Cleanup attempt
+                    return False # <<< Return False
+                # Allow time for SCENARIO_LOADED event to be processed (agent registration)
                 await asyncio.sleep(0.1)
             else:
                  logger.warning("Engine starting without a specific scenario loaded.")
+                 # Reset scenario data if none loaded
+                 self.current_scenario_data = None
+                 # Ensure agents are cleared if no scenario is loaded after a previous one
+                 self.agent_manager.agents.clear()
 
-            # *** Start the Simulation Loop ***
+
+            # Start the Simulation Loop
             await self.simulation_loop.run()
 
             self._is_running = True
             logger.info("Engine started and core components are active.")
+            return True # <<< Return True on full success
+
         except Exception as e:
              logger.exception(f"Failed to start engine components: {e}")
-             await self.stop() # Attempt cleanup if start fails mid-way
+             await self.stop() # Attempt cleanup
+             return False # <<< Return False on exception
 
 
     async def stop(self):
         """
-        Stops the engine components (Simulation Loop, Agent Manager, Event Bus,
-        LLM client, KG client) gracefully in reverse order of startup/dependency.
+        Stops the engine components gracefully.
         """
-        if not self._is_running and self.simulation_loop._task is None and self.event_bus._task is None: # Check if already stopped
+        # Check if *any* component might still be running
+        sim_running = getattr(self.simulation_loop, '_is_running', False)
+        bus_running = self.event_bus._task is not None and not self.event_bus._task.done() if hasattr(self.event_bus, '_task') else False
+        agent_mgr_running = getattr(self.agent_manager, '_is_running', False)
+
+        if not self._is_running and not sim_running and not bus_running and not agent_mgr_running:
              logger.info("Engine stop requested but not running or already stopped.")
              return
 
         logger.info("Stopping engine components...")
         self._is_running = False # Mark as stopping first
 
-        # --- Stop Components ---
-        try: # Stop SimLoop first
+        # Stop in reverse order of dependency/startup
+        try:
             if self.simulation_loop: await self.simulation_loop.stop()
         except Exception as e: logger.exception(f"Error stopping Simulation Loop: {e}")
-
-        try: # Stop Agent Manager
+        try:
             if self.agent_manager: await self.agent_manager.stop_manager()
         except Exception as e: logger.exception(f"Error stopping Agent Manager: {e}")
-
-        try: # Stop Event Bus
+        try:
             if self.event_bus: await self.event_bus.stop()
         except Exception as e: logger.exception(f"Error stopping Event Bus: {e}")
-
-        try: # Close LLM Client
-            if self.llm_client and hasattr(self.llm_client, 'close'):
-                 await self.llm_client.close()
+        try:
+            if self.llm_client and hasattr(self.llm_client, 'close'): await self.llm_client.close()
         except Exception as e: logger.exception(f"Error closing LLM Client: {e}")
-
-        try: # Close KG Client (if it has a close method)
-            if self.kg and hasattr(self.kg, 'close'):
-                 await self.kg.close()
+        try:
+            if self.kg and hasattr(self.kg, 'close'): await self.kg.close()
         except Exception as e: logger.exception(f"Error closing KG Client: {e}")
 
-        self.current_scenario_data = None # Clear scenario data
+        self.current_scenario_data = None
         logger.info("Engine stopped.")
 
-    # Remove placeholder run_simulation as loop starts automatically now
-    # async def run_simulation(self): ...
-
-# --- End Section 2 ---
-
-
-# --- Section 3: Main Execution Block (Updated) ---
+# --- Section 3: Main Execution Block (for direct testing) ---
 async def main():
-    """Test function for running the engine directly with the integrated loop."""
-    # Logging is configured by load_config() inside Engine init
+    # ... (direct test logic remains the same as previously updated) ...
+    logging.basicConfig(level=logging.DEBUG) # Basic logging for test
     logger_main = logging.getLogger(__name__)
     logger_main.info("--- Running Engine Direct Test with Integrated Simulation Loop ---")
-
-    # Check scenario file existence before initializing Engine
-    scenario_to_load = "simple_adventure" # Ensure this scenario file exists
+    scenario_to_load = "simple_adventure"
     try:
-        # Load config once to check paths if needed, Engine reloads internally
         temp_settings = load_config()
         scenario_path = temp_settings.scenario_dir / scenario_to_load / "scenario.yaml"
         if not scenario_path.is_file():
-            logger_main.error(f"TEST FAILED: Scenario file not found at {scenario_path}. Please create it.")
-            # Create dummy scenario for basic test?
-            # scenario_path.parent.mkdir(parents=True, exist_ok=True)
-            # with open(scenario_path, "w") as f:
-            #     f.write("nodes:\n  - node_id: player\n    type: Character\n")
-            # logger_main.warning("Created minimal dummy scenario file.")
-            return # Exit if scenario missing
-
+            logger_main.error(f"TEST FAILED: Scenario file not found at {scenario_path}.")
+            return
     except Exception as config_e:
-         logger_main.exception(f"TEST FAILED: Could not load config to find scenario path: {config_e}")
+         logger_main.exception(f"TEST FAILED: Could not load config: {config_e}")
          return
 
     test_engine: Optional[Engine] = None
     try:
         test_engine = Engine()
         logger_main.info("Engine instance created for test.")
+        logger_main.info(f"Attempting to start engine, load scenario '{scenario_to_load}', and run loop...")
+        start_success = await test_engine.start(scenario_name=scenario_to_load)
 
-        logger_main.info(f"Attempting to start engine, load scenario '{scenario_to_load}', and run simulation loop...")
-        # Engine.start now loads scenario and starts the loop
-        await test_engine.start(scenario_name=scenario_to_load)
-
-        if test_engine._is_running and test_engine.simulation_loop._is_running:
+        if start_success:
             logger_main.info("Engine started successfully and simulation loop is running.")
-            # Let it run for a duration or until interrupted
             print("Engine running... Press Ctrl+C to stop.")
-            # Keep running indefinitely, loop is handled by asyncio task
             await asyncio.Event().wait()
-
         else:
-             logger_main.error("Engine or SimulationLoop failed to start. Check logs.")
+             logger_main.error("Engine failed to start. Check logs.")
 
-    except KeyboardInterrupt:
-         print("\nEngine test interrupted by user.")
-         logger_main.info("KeyboardInterrupt received.")
-    except Exception as e:
-         logger_main.exception(f"Engine main test failed: {e}")
+    except KeyboardInterrupt: print("\nEngine test interrupted."); logger_main.info("KeyboardInterrupt.")
+    except Exception as e: logger_main.exception(f"Engine main test failed: {e}")
     finally:
-        # Ensure graceful shutdown
-        if test_engine: # Check if engine was instantiated
+        if test_engine:
              logger_main.info("Stopping engine from finally block...")
              await test_engine.stop()
         logger_main.info("--- Exiting Engine Test ---")
@@ -338,4 +327,3 @@ async def main():
 
 if __name__ == "__main__":
     asyncio.run(main())
-# --- End Section 3 ---
