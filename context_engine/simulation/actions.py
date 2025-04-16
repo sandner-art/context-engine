@@ -80,39 +80,55 @@ async def action_speak(
 ):
     """Action: Agent says something, creates memories for self and listeners."""
     message = parameters.get("message", "...")
-    if not message: message = "..."
+    if not message: message = "..." # Ensure message is not empty/None
     logger.info(f"Agent '{agent_id}' performs action: SPEAK (Message: '{message}')")
     memory_added = False; agent_location_id = await _get_agent_location_id(kg, agent_id)
     listeners = []
+
     # --- Try block for Memory Creation ---
     try:
         # Basic listener finding (player and other agents in same location)
         if agent_location_id:
              entities_in_loc_edges = await kg.find_edges({"v": agent_location_id, "relation_type": "LOCATED_IN"})
+             logger.debug(f"ACTION_SPEAK: Found {len(entities_in_loc_edges)} entities potentially in location {agent_location_id}")
              for entity_u, _, *rest in entities_in_loc_edges: # u is the entity in the location
-                 if entity_u != agent_id: # Don't add self as listener
-                     node_data = await kg.get_node(entity_u)
-                     # Only add characters/player as listeners for speech
-                     if node_data and node_data.get("type") == "Character":
-                         listeners.append(entity_u)
+                 if entity_u == agent_id: continue # Skip self
+
+                 node_data = await kg.get_node(entity_u)
+                 entity_type = node_data.get("type") if node_data else None
+                 logger.debug(f"ACTION_SPEAK: Checking potential listener {entity_u} with type {entity_type}")
+
+                 # --- CORRECTED CHECK (Case-insensitive type check) ---
+                 if entity_type and entity_type.lower() == "character":
+                     listeners.append(entity_u)
+                     logger.debug(f"ACTION_SPEAK: Found listener {entity_u} (type: {entity_type}) for speaker {agent_id}")
+                 # --- END CORRECTION ---
+
+        # Log if no listeners were identified
+        if not listeners and agent_location_id:
+             logger.debug(f"ACTION_SPEAK: No listeners found for speaker {agent_id} in location {agent_location_id}")
+        elif listeners:
+             logger.info(f"ACTION_SPEAK: Speaker {agent_id} has listeners: {listeners}")
+
 
         # Create memory for the speaker
-        logger.debug(f"ACTION_SPEAK: About to call add_memory (self) for agent {agent_id}") # <<< ADDED LOG
+        logger.debug(f"ACTION_SPEAK: About to call add_memory (self) for agent {agent_id}")
         await add_memory(
             kg=kg, agent_id=agent_id, event_type="SPEECH_SELF",
-            content={"message": message}, involved_entities=listeners
+            content={"message": message}, involved_entities=listeners # Link self-memory to listeners
         )
         # Create memories for listeners
         for listener_id in listeners:
-            logger.debug(f"ACTION_SPEAK: About to call add_memory (heard) for listener {listener_id}") # <<< ADDED LOG
+            logger.debug(f"ACTION_SPEAK: About to call add_memory (heard) for listener {listener_id}")
             await add_memory(
                 kg=kg, agent_id=listener_id, event_type="SPEECH_HEARD",
-                content={"speaker": agent_id, "message": message}, involved_entities=[agent_id]
+                content={"speaker": agent_id, "message": message}, involved_entities=[agent_id] # Link heard-memory to speaker
             )
-        memory_added = True # Assume success if no exception raised within this block
+        # Mark memory_added true only if the process didn't throw an exception above
+        memory_added = True
     except Exception as mem_e:
         logger.exception(f"Memory Error SPEAK {agent_id}: {mem_e}")
-        memory_added = False
+        memory_added = False # Ensure flag is false if memory creation failed
 
     # --- Try block for Action Effects (Events, State Update) ---
     success = False; error_msg = None
