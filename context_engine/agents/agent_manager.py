@@ -171,6 +171,10 @@ class AgentManager:
         and calls the corresponding action function from actions.py.
         Passes necessary dependencies (KG, EventBus) to the action function.
         """
+        # --- ADD THIS LOG ---
+        logger.debug(f"EXECUTE_ACTION for {agent_id}: Using KG client type: {type(self.kg_client)}")
+        # --- END ADDED LOG ---
+
         logger.debug(f"Attempting execution for {agent_id}: Action='{action.action_type}', Params={action.parameters}")
         action_func = ACTION_DISPATCHER.get(action.action_type)
 

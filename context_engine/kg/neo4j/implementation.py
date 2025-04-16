@@ -113,29 +113,38 @@ class Neo4jKnowledgeGraph(BaseKnowledgeGraph):
     # --- Internal Helper for executing queries ---
     async def _execute_query(self, query: str, parameters: Optional[Dict[str, Any]] = None) -> List[Record]:
         """Executes a Cypher query within a session and returns results."""
-        if not self._driver:
-            raise ConnectionError("Neo4j driver is not initialized or closed.")
-
+        if not self._driver: raise ConnectionError("Neo4j driver is not initialized or closed.")
         parameters = parameters or {}
         results: List[Record] = []
         session: Optional[AsyncSession] = None
         try:
-            # Use try-with-resources style async session management
             async with self._driver.session() as session:
                 response: Result = await session.run(query, parameters)
-                # Consume the results fully before the session closes
                 results = [record async for record in response]
-                # Optional: Log summary for debugging
+                # ---- ADD LOGGING FOR SUMMARY ----
                 summary = await response.consume()
-                # logger.debug(f"Query executed: {summary.query}, Params: {summary.parameters}, DB: {summary.database}")
+                counters = summary.counters
+                # Log summary details, especially if writes occurred
+                if counters.nodes_created > 0 or counters.nodes_deleted > 0 or \
+                   counters.relationships_created > 0 or counters.relationships_deleted > 0 or \
+                   counters.properties_set > 0 or counters.labels_added > 0 or counters.labels_removed > 0:
+                    logger.debug(
+                        f"Query Summary: DB='{summary.database}', "
+                        f"NodesCreated={counters.nodes_created}, LabelsAdded={counters.labels_added}, "
+                        f"RelsCreated={counters.relationships_created}, PropsSet={counters.properties_set}"
+                    )
+                else:
+                     # Reduce noise for read-only queries if desired
+                     # logger.debug("Query Summary: Read-only operation completed.")
+                     pass # Or log less detail for reads
+                # ---- END LOGGING FOR SUMMARY ----
                 return results
         except (Neo4jError, ServiceUnavailable) as e:
-            logger.error(f"Neo4j query failed. Query: {query}, Params: {parameters}, Error: {e}")
-            # Potentially raise a custom exception or re-raise
-            raise # Re-raise the specific Neo4j error
+            logger.error(f"Neo4j query failed. Query: <{query.strip()}>, Params: {parameters}, Error: {e}") # Log query
+            raise
         except Exception as e:
-             logger.exception(f"Unexpected error executing Neo4j query. Query: {query}, Params: {parameters}")
-             raise # Re-raise unexpected errors
+             logger.exception(f"Unexpected error executing Neo4j query. Query: <{query.strip()}>, Params: {parameters}") # Log query
+             raise
 
     # --- Node Operations ---
 
@@ -156,6 +165,7 @@ class Neo4jKnowledgeGraph(BaseKnowledgeGraph):
         if not label or not label.isidentifier():
             logger.warning(f"Invalid node type '{label}', using 'GenericNode'.")
             label = 'GenericNode'
+        label = label.lower() # <--- Force lowercase
         # Ensure type property reflects the label used
         node_data['type'] = label
         # Ensure node_id property exists
@@ -187,7 +197,7 @@ class Neo4jKnowledgeGraph(BaseKnowledgeGraph):
             # Error logged in _execute_query
             logger.error(f"Failed during merge node '{node_id}' Label '{label}'.")
             pass
-        
+
     async def has_node(self, node_id: NodeID) -> bool:
         """Checks if a node with the given node_id property exists."""
         if not self._driver: raise ConnectionError("Neo4j driver not initialized.")
@@ -514,35 +524,41 @@ class Neo4jKnowledgeGraph(BaseKnowledgeGraph):
     async def find_nodes(self, conditions: Dict[str, Any]) -> List[NodeID]:
         """
         Finds nodes matching ALL specified property conditions.
-        Uses dynamic query building. Labels are not used in matching by default.
+        If 'type' is provided in conditions, it's used to match the node label (case-insensitive).
+        Other conditions match properties.
         """
         if not self._driver: raise ConnectionError("Neo4j driver not initialized.")
-        if not conditions: return [] # No conditions, return empty? Or all nodes? Let's return empty.
+        if not conditions: return []
 
-        # Build WHERE clause dynamically
         where_clauses = []
         params = {}
         i = 0
+        label_match = ""
+        node_type = conditions.get('type')
+
+        # Handle Label Matching first
+        if node_type:
+            if isinstance(node_type, str) and node_type.isidentifier():
+                # Match label case-insensitively using lower() if needed,
+                # but since we store as lowercase, we match lowercase directly.
+                label_match = f":`{node_type.lower()}`"
+            else:
+                 logger.warning(f"Ignoring invalid 'type' condition for label matching: {node_type}")
+                 # If type is invalid, should we still try to match the property? Let's skip for now.
+                 node_type = None # Prevent matching property if label is invalid
+
+        # Handle Property Matching (excluding 'type' if it was valid for label match)
         for key, value in conditions.items():
+            if key == 'type' and node_type: # Skip 'type' if it was used as label
+                continue
+
             param_name = f"prop_val_{i}"
-            # Use backticks for property names in case they have special characters
+            # Use backticks for property names
             where_clauses.append(f"n.`{key}` = ${param_name}")
             params[param_name] = value
             i += 1
 
-        # If 'type' is in conditions, treat it as a label condition
-        label_match = ""
-        if 'type' in conditions:
-            type_value = conditions['type']
-            if isinstance(type_value, str) and type_value.isidentifier():
-                label_match = f":`{type_value}`"
-                # Remove 'type' from property matching as it's now a label match
-                params.pop(f"prop_val_{list(conditions.keys()).index('type')}", None)
-                where_clauses = [wc for wc in where_clauses if not wc.startswith("n.`type`")]
-            else:
-                 logger.warning(f"Ignoring invalid 'type' condition for label matching: {type_value}")
-
-        where_clause_str = " AND ".join(where_clauses) if where_clauses else ""
+        where_clause_str = " AND ".join(where_clauses)
 
         # Construct the full query
         query = f"""
@@ -550,12 +566,17 @@ class Neo4jKnowledgeGraph(BaseKnowledgeGraph):
         {f'WHERE {where_clause_str}' if where_clause_str else ''}
         RETURN n.node_id AS node_id
         """
+        logger.debug(f"Executing find_nodes query: {query} with params: {params}") # Log query
 
         try:
             results = await self._execute_query(query, params)
-            return [record['node_id'] for record in results if record['node_id'] is not None]
-        except Exception:
-            return []
+            found_ids = [record['node_id'] for record in results if record['node_id'] is not None]
+            logger.debug(f"find_nodes found IDs: {found_ids}")
+            return found_ids
+        except Exception as e:
+             # Error logged in _execute_query
+             logger.error(f"find_nodes failed for conditions: {conditions}")
+             return []
 
     # Replace temporary implementation
     async def find_edges(self, conditions: Dict[str, Any]) -> List[EdgeID]:
