@@ -1,8 +1,8 @@
 # Context-Engine
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT) <!-- Choose your license -->
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Python Version](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/downloads/)
-<!-- Add badges for tests, coverage, etc. once CI is set up -->
+<!-- TODO: Add badges for tests, coverage, etc. once CI is set up -->
 
 **Context-Engine is an experimental research platform designed to explore the deep synergy between Knowledge Graphs (KGs) and Large Language Models (LLMs) for creating next-generation interactive narrative experiences, primarily focusing on text-based RPGs.**
 
@@ -16,53 +16,103 @@ This engine moves beyond incremental uses of AI in games, aiming to enable funda
 *   **Novel Mechanics:** Serve as a testbed for radical gameplay ideas based on this synergy (e.g., simulated memory, belief propagation, rhetorical combat, reality negotiation - see `docs/` for explored concepts).
 *   **Modularity & Extensibility:** Designed as a modular framework to allow researchers to easily implement, test, and evaluate new KG structures, LLM interaction patterns, and simulation modules.
 
-## Features (Planned/In Development)
+## Current Status (As of 2025-04-17)
 
-*   **Modular Architecture:** Core engine separated from pluggable experimental modules.
-*   **Knowledge Graph Backend Abstraction:** Support for different KG implementations (e.g., in-memory, Neo4j).
-*   **LLM Backend Abstraction:** Support for various LLMs via APIs (OpenAI, Anthropic, Ollama) and local libraries (Hugging Face Transformers, llama-cpp-python).
-*   **PEFT/LoRA Integration:** Support for dynamically loading and managing adapter models (primarily via Hugging Face `peft`).
-*   **Agent Simulation Framework:** Event-driven agents using KG state and LLM reasoning.
-*   **API Layer:** Headless engine design with FastAPI for communication with potential front-ends (text consoles, graphical UIs).
-*   **Experimentation Tools:** Configuration management, logging, and planned support for evaluation and result analysis.
+The engine is currently in **active development (pre-alpha)**. Key functional components include:
+
+*   Core asynchronous simulation loop and event bus.
+*   Agent framework with Perception-Planning-Execution (P->P->E) cycle driven by LLM reasoning (tested with Ollama/Mistral).
+*   Basic memory module allowing agents to remember actions and observations.
+*   Knowledge Graph abstraction with working implementations for:
+    *   In-memory graphs (`networkx`).
+    *   Persistent graphs (`neo4j` driver connecting to a Neo4j database).
+*   Configurable scenario loading from YAML files.
+*   Functional API layer (FastAPI) for:
+    *   Inspecting KG state (nodes, edges, neighbors).
+    *   Querying simulation and agent status (turn, inventory).
+    *   Loading different scenarios.
+    *   Receiving basic player commands.
+*   A *very basic* web UI for observation and interaction (under development).
+
+**Current Blocker:** Real-time event streaming via WebSockets to the UI is encountering connection issues (Error 1006), preventing immediate UI updates based on engine events.
+
+## Features (Implemented & Planned)
+
+*   **Modular Architecture:** Core engine separated from pluggable experimental modules. *(Implemented)*
+*   **Knowledge Graph Backend Abstraction:** *(Implemented)*
+    *   In-Memory (`networkx`) *(Working)*
+    *   Neo4j (`neo4j` driver) *(Working)*
+*   **LLM Backend Abstraction:** *(Implemented)*
+    *   Ollama Client *(Working)*
+    *   OpenAI API Client *(Planned)*
+    *   Anthropic API Client *(Planned)*
+    *   Hugging Face Transformers Client *(Planned)*
+*   **Agent Simulation Framework:** Event-driven agents using KG state and LLM reasoning (P->P->E loop). *(Implemented)*
+*   **Basic Agent Memory:** Simple module for storing/retrieving recent events in KG. *(Implemented)*
+*   **API Layer (FastAPI):** Headless engine with endpoints for state inspection, simulation status, agent status, scenario loading, basic commands. *(Implemented)*
+*   **Basic Web UI:** Simple interface for observation and interaction via API. *(In Development)*
+*   **Configuration Management:** Using Pydantic Settings, `.env` files. *(Implemented)*
+*   **Scenario Definition:** Loading initial world state from YAML. *(Implemented)*
+*   **WebSocket Event Streaming:** *(Blocked / In Debugging)*
+*   **PEFT/LoRA Integration:** *(Planned)*
+*   **Advanced Experimental Modules:** (Memory, Belief Diffusion, Rhetoric, etc.) *(Memory Module Basic Implemented, others Planned)*
+*   **Evaluation Framework:** *(Planned)*
+*   **Comprehensive Testing:** *(Planned)*
 
 ## Getting Started
 
-*(This section will be filled out as the engine matures)*
-
 1.  **Prerequisites:**
     *   Python 3.9+
-    *   Poetry (recommended for dependency management: `pip install poetry`)
-    *   Access to LLM APIs or local models
-    *   (Optional) Neo4j Database or Docker for specific KG backend
+    *   [Poetry](https://python-poetry.org/docs/#installation) (Recommended for dependency management).
+    *   Git LFS (if large model files are stored directly later, not currently required).
+    *   Access to an LLM:
+        *   Local: [Ollama](https://ollama.ai/) running with desired models (e.g., `ollama pull mistral`).
+        *   API: Set API keys for OpenAI/Anthropic if planning to use those backends later.
+    *   *(Optional)* Docker Desktop or a direct Neo4j Community Edition installation if using the Neo4j backend.
+
 2.  **Installation:**
     ```bash
-    git clone https://github.com/your-username/context-engine.git
+    git clone https://github.com/sandner-art/context-engine.git 
+    
     cd context-engine
-    poetry install
+    # Install core dependencies + development tools
+    poetry install --with dev
+    # Install optional backends as needed (examples):
+    poetry install --extras "kg-neo4j" # For Neo4j
+    # poetry install --extras "llm-openai" # For OpenAI (when implemented)
     ```
+
 3.  **Configuration:**
-    *   Copy and modify default configuration files from `config/`.
-    *   Set up necessary API keys or model paths (e.g., via environment variables or `.env` file - ensure `.env` is in `.gitignore`).
-4.  **Running Examples:**
-    *   Navigate to an example directory (e.g., `cd examples/simple_adventure`)
-    *   Run the example script (`python main.py`)
+    *   **Create `.env` file:** Copy `.env.example` (if provided) or create `.env` in the project root.
+    *   **KG Backend:** Set `KG_TYPE` (`memory` or `neo4j`). If `neo4j`, provide `NEO4J_URI`, `NEO4J_USER`, `NEO4J_PASSWORD`.
+    *   **LLM Backend:** Set `ENGINE__LLM__DEFAULT_MODEL_NAME` to your desired Ollama model (e.g., `mistral`). Add API keys (`OPENAI_API_KEY`, etc.) if/when using those backends.
+    *   **Logging:** Adjust `LOG_LEVEL` (e.g., `DEBUG`, `INFO`).
+
+4.  **Running the Engine (API + UI):**
+    *   **(If using Neo4j):** Start your Neo4j database (e.g., `cd scripts && docker-compose up -d`).
+    *   **Start the API Server:** From the project root directory:
+        ```bash
+        python -m context_engine.api.main
+        ```
+        *(This uses Uvicorn with reload enabled)*
+    *   **Access the UI:** Open your web browser to `http://127.0.0.1:8000/`.
+    *   **Access API Docs:** Open `http://127.0.0.1:8000/docs`.
 
 ## Documentation
 
 Detailed documentation can be found in the `docs/` directory, covering:
 
-*   Architecture Overview
-*   Configuration Guide
-*   API Reference
-*   Module Development Guide
-*   Explored Concepts
+*   Architecture Overview *(TODO)*
+*   Configuration Guide *(TODO)*
+*   API Reference *(Auto-generated at `/docs`)*
+*   Module Development Guide *(TODO)*
+*   Explored Concepts *(TODO)*
 
 ## Contributing
 
 We welcome contributions! Please see `docs/contributing.md` for guidelines on reporting issues, proposing features, and submitting pull requests.
 
-*(This section can be expanded with specific contribution areas)*
+*(TODO: Expand contribution guidelines)*
 
 ## License
 
@@ -70,4 +120,5 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 
 ## Citation
 
-*(Add citation information here once you have a publication or preprint)*
+*(TODO: Add citation information here once you have a publication or preprint)*
+
