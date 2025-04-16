@@ -1,0 +1,125 @@
+/* Basic Reset & Dark Theme */
+body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol";
+    background-color: #1e1e1e;
+    color: #d4d4d4;
+    line-height: 1.6;
+    margin: 0;
+    padding: 20px;
+}
+
+h1, h2, h3 {
+    color: #569cd6;
+    border-bottom: 1px solid #444;
+    padding-bottom: 5px;
+    margin-top: 20px;
+    margin-bottom: 10px;
+}
+
+h1 {
+    text-align: center;
+    border-bottom: 2px solid #569cd6;
+}
+
+header, footer {
+    text-align: center;
+    margin-bottom: 20px;
+    color: #888;
+}
+
+main {
+    max-width: 900px;
+    margin: 0 auto;
+    background-color: #252526;
+    padding: 15px 30px;
+    border-radius: 5px;
+    box-shadow: 0 2px 5px rgba(0,0,0,0.3);
+}
+
+section {
+    margin-bottom: 30px;
+    padding-bottom: 15px;
+    border-bottom: 1px dashed #444;
+}
+
+section:last-child {
+    border-bottom: none;
+}
+
+/* Status & Controls */
+#status-info p, #scenario-control-section {
+    margin-bottom: 10px;
+}
+
+#status-info span {
+    font-weight: bold;
+    color: #9cdcfe;
+}
+
+select, input[type="text"], button {
+    padding: 8px 12px;
+    margin-right: 10px;
+    border: 1px solid #3c3c3c;
+    background-color: #3c3c3c;
+    color: #d4d4d4;
+    border-radius: 3px;
+    font-size: 1em;
+}
+
+input[type="text"] {
+    width: calc(100% - 100px); /* Adjust width as needed */
+}
+
+button {
+    cursor: pointer;
+    background-color: #0e639c;
+    border-color: #1f7ebc;
+}
+
+button:hover {
+    background-color: #1f7ebc;
+}
+
+.status-message {
+    margin-top: 10px;
+    font-style: italic;
+    color: #ce9178; /* Orange-ish for status/errors */
+}
+
+/* Interaction Area */
+#location-display, #output-log {
+    background-color: #1e1e1e;
+    border: 1px solid #444;
+    padding: 15px;
+    margin-top: 10px;
+    border-radius: 3px;
+    max-height: 300px; /* Limit height */
+    overflow-y: auto; /* Add scrollbar if needed */
+}
+
+pre {
+    white-space: pre-wrap; /* Allow text wrapping */
+    word-wrap: break-word;
+    margin: 0;
+    font-family: Consolas, Monaco, 'Andale Mono', 'Ubuntu Mono', monospace;
+    font-size: 0.95em;
+}
+
+#command-area {
+    margin-top: 15px;
+    display: flex;
+    align-items: center;
+}
+
+/* Agent List */
+#agent-list {
+    list-style: none;
+    padding: 0;
+}
+
+#agent-list li {
+    background-color: #3c3c3c;
+    margin-bottom: 5px;
+    padding: 5px 10px;
+    border-radius: 3px;
+}

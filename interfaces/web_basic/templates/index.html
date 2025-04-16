@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Context Engine UI</title>
+    <!-- Link to CSS file -->
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <header>
+        <h1>Context Engine - Experimental UI</h1>
+    </header>
+
+    <main>
+        <section id="status-section">
+            <h2>Status</h2>
+            <div id="status-info">
+                <p>Turn: <span id="turn-number">--</span></p>
+                <p>Scenario: <span id="scenario-name">--</span> (<span id="scenario-desc">--</span>)</p>
+            </div>
+        </section>
+
+        <section id="scenario-control-section">
+            <h2>Load Scenario</h2>
+            <select id="scenario-select">
+                <!-- Options will be populated by JS -->
+                <option value="">Select Scenario...</option>
+            </select>
+            <button id="load-scenario-btn">Load</button>
+            <div id="load-status" class="status-message"></div>
+        </section>
+
+        <section id="interaction-section">
+            <h2>Interaction</h2>
+            <div id="location-display">
+                <h3>Current View</h3>
+                <pre id="location-description">Loading...</pre>
+            </div>
+            <div id="command-area">
+                <input type="text" id="command-input" placeholder="Enter command (e.g., look, go north, examine key)...">
+                <button id="send-command-btn">Send</button>
+            </div>
+            <div id="output-log">
+                <h3>Log / Output</h3>
+                <pre id="output-content"></pre>
+            </div>
+        </section>
+
+        <section id="agents-section">
+            <h2>Active Agents</h2>
+            <ul id="agent-list">
+                <li>Loading...</li>
+            </ul>
+            <!-- Detailed agent view could go here later -->
+        </section>
+
+    </main>
+
+    <footer>
+        <p>Context Engine v0.1.0</p>
+    </footer>
+
+    <!-- Link to JavaScript file (defer ensures HTML is parsed first) -->
+    <script src="/static/script.js" defer></script>
+</body>
+</html>
