@@ -1,7 +1,7 @@
 # context_engine/api/main.py
 
 import logging
-import os
+import os # Import os for PID logging in lifespan
 from typing import Optional
 from fastapi import FastAPI, HTTPException, Request # Ensure Request is imported
 from contextlib import asynccontextmanager
@@ -10,7 +10,8 @@ from contextlib import asynccontextmanager
 from .schemas import HealthResponse # Base schemas
 # Import endpoint routers
 from .endpoints import command # Existing command router
-from .endpoints import kg_inspector # --- Import the new KG router ---
+from .endpoints import kg_inspector # KG inspection router
+from .endpoints import simulation_state # --- Import the new sim router ---
 
 # Import engine components needed for initialization and state management
 from ..config_loader import load_config, EngineSettings # EngineSettings might be needed explicitly later
@@ -129,17 +130,15 @@ async def health_check(request: Request):
 # --- Include Routers ---
 # Add routers from endpoint modules with prefixes
 app.include_router(command.router, prefix="/api/v1", tags=["Commands"])
-app.include_router(kg_inspector.router, prefix="/api/v1", tags=["Knowledge Graph"]) # Added KG router
-# Add other routers here later (e.g., simulation, agents, scenarios)
-# app.include_router(simulation_state.router, prefix="/api/v1", tags=["Simulation"])
-# app.include_router(scenario_manager.router, prefix="/api/v1", tags=["Scenarios"])
+app.include_router(kg_inspector.router, prefix="/api/v1", tags=["Knowledge Graph"])
+app.include_router(simulation_state.router, prefix="/api/v1") # Add the new router (tags defined within it)
+# --- End Include Routers ---
 
 
 # --- Main Execution Block (for running directly with uvicorn) ---
 # This allows running the API server using `python -m context_engine.api.main`
 if __name__ == "__main__":
     import uvicorn
-    import os # Import os for PID logging in lifespan
 
     # Load configuration primarily to get settings needed by uvicorn itself (like log level)
     # The Engine instance will load its own config when created in the lifespan
@@ -153,7 +152,7 @@ if __name__ == "__main__":
     except Exception as e:
         # Use basic logging if config fails before engine init
         logging.basicConfig(level=log_level.upper())
-        logging.error(f"Failed to load settings for Uvicorn config, using default log level '{log_level}'. Error: {e}")
+        logging.error(f"Failed load settings for Uvicorn config, using default log level '{log_level}'. Error: {e}")
 
     # Run uvicorn programmatically
     uvicorn.run(
