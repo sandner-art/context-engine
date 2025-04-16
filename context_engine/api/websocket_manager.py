@@ -14,7 +14,7 @@ class WebSocketManager:
 
     async def connect(self, websocket: WebSocket):
         """Accepts a new WebSocket connection."""
-        await websocket.accept()
+        # await websocket.accept()
         self.active_connections.append(websocket)
         logger.info(f"WebSocket connected: {websocket.client}. Total connections: {len(self.active_connections)}")
 
