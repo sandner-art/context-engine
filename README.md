@@ -59,6 +59,47 @@ The engine is currently in **active development (pre-alpha)**. Key functional co
 *   **Evaluation Framework:** *(Planned)*
 *   **Comprehensive Testing:** *(Planned)*
 
+## Player Control & Interaction Models
+
+A key area of experimentation is how the player interacts with the engine and controls their character. Context-Engine aims to support multiple paradigms:
+
+1.  **Classic Text Adventure Parser (Strict Mode):**
+    *   **Concept:** The player inputs commands using a relatively fixed verb-noun syntax (e.g., `go north`, `get rusty key`, `examine chest`, `use key on chest`, `ask goblin about key`).
+    *   **Implementation:** A Python parser (within the `/api/v1/command` endpoint or a dedicated module) identifies keywords and maps the input directly to engine actions (`MOVE`, `PICKUP`, `EXAMINE`, `USE`, `SPEAK` with specific parameters).
+    *   **Status:** A **basic version** is implemented in `api/endpoints/command.py` (`parse_strict_command`). It currently handles simple verbs and assumes targets are node IDs (needs entity linking).
+    *   **Pros:** Fast, predictable, reliable for known commands.
+    *   **Cons:** Limited natural language understanding, requires player to learn syntax.
+    *   **Future Development:** Enhance the parser for more complex syntax (prepositions, indirect objects), implement robust entity linking (mapping "rusty key" text to `key_01` ID based on context/scope), provide clearer error messages for invalid syntax.
+
+2.  **LLM-Powered Intent Recognition (LLM Mode):**
+    *   **Concept:** The player inputs commands using natural language (e.g., "I want to see what's in that chest", "Tell the bot to move aside", "Where can I find coffee?").
+    *   **Implementation:** The raw player text is sent to an LLM. A specific prompt instructs the LLM to analyze the text, determine the player's *intent*, and translate it into the engine's structured action format (`{ "action": "ACTION_TYPE", "parameters": {...} }`). The engine then validates and executes this structured action.
+    *   **Status:** **Planned, Not Implemented.** The `/command` endpoint has a placeholder for this logic. Requires significant prompt engineering and robust parsing/validation of the LLM's JSON output.
+    *   **Pros:** Highly flexible natural language input, potential for understanding complex or nuanced requests. Directly leverages LLM capabilities for NLU.
+    *   **Cons:** Slower (requires LLM call per command), potentially less reliable (LLM might misinterpret or generate invalid format), requires careful prompt design and output validation.
+
+3.  **Hybrid Mode (Strict Parser + LLM Fallback):**
+    *   **Concept:** Combine the speed/reliability of the strict parser with the flexibility of the LLM.
+    *   **Implementation:** The engine first attempts to parse the input using the strict parser. If it succeeds, the action is executed directly. If the strict parser fails to understand the input, the raw text is *then* sent to the LLM intent recognizer as a fallback.
+    *   **Status:** **Planned.** Requires both the strict parser and LLM intent recognizer to be implemented within the `/command` endpoint logic.
+    *   **Pros:** Balances speed/reliability for common commands with natural language flexibility for complex ones. Reduces load on the LLM.
+    *   **Cons:** Most complex to implement, requires managing both parsing paths.
+
+4.  **Direct Agent Control (Future):**
+    *   **Concept:** Instead of controlling a single "player" character via text commands, the user might act more like a director or observer, setting high-level goals for *multiple* agents or directly manipulating the KG state to influence the simulation.
+    *   **Status:** **Conceptual.** Requires significant changes to the interaction model and potentially new API endpoints for goal setting or direct KG manipulation.
+
+**Current Implementation & Future Plans:**
+
+*   The engine currently uses a **basic strict parser** for a limited set of commands within the `/api/v1/command` endpoint. State-querying commands like `look` and `inventory` are handled directly by the API. World-interaction commands are parsed and sent to the `AgentManager` for execution by the default player agent (`player` or `player_dave`).
+*   **Near-term plans:**
+    *   Implement **LLM Intent Recognition** (Option 2) as an alternative processing path.
+    *   Implement the **Hybrid Mode** (Option 3) allowing selection between Strict, LLM, or Hybrid parsing via configuration or API.
+    *   Implement **Entity Linking** for both strict parsing and LLM intent recognition to map player text ("rusty key") to KG node IDs (`key_01`) based on context (player location, inventory).
+    *   Implement a robust **feedback mechanism** (likely via WebSockets) to inform the UI/player about the *results* of executed actions.
+
+This multi-modal approach allows testing and comparing different player interaction methods, aligning with the experimental goals of the Context-Engine.
+
 ## Getting Started
 
 1.  **Prerequisites:**
@@ -121,4 +162,8 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 ## Citation
 
 *(TODO: Add citation information here once you have a publication or preprint)*
+
+
+
+
 
