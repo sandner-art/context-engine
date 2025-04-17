@@ -1,24 +1,24 @@
 # context_engine/api/endpoints/scenario_manager.py
 
 import logging
-from fastapi import APIRouter, Depends, HTTPException, Path as FastApiPath # Use FastApiPath alias
-from pathlib import Path # For checking scenario existence if needed
+from fastapi import APIRouter, Depends, HTTPException, Path as FastApiPath
+from pathlib import Path
 
-# Import Engine and dependency
+# Import Engine and the CORRECT dependency for HTTP requests
 from ...core.engine import Engine
-from ..dependencies import get_engine_dependency
+from ..dependencies import get_engine_dependency_http # <--- Use HTTP version
 
 # Import Schemas
-from ..schemas import ScenarioLoadResponse, CurrentScenarioResponse # Import response models
+from ..schemas import ScenarioLoadResponse, CurrentScenarioResponse
 
 logger = logging.getLogger(__name__)
-router = APIRouter() # Define the router for this module
+router = APIRouter()
 
 # --- POST /scenarios/load/{scenario_name} ---
 @router.post("/scenarios/load/{scenario_name}", response_model=ScenarioLoadResponse, tags=["Scenarios"])
 async def load_scenario_endpoint(
     scenario_name: str = FastApiPath(..., description="The name of the scenario directory under configured 'examples' path."),
-    engine: Engine = Depends(get_engine_dependency)
+    engine: Engine = Depends(get_engine_dependency_http) # <--- Use HTTP version
 ):
     """
     Loads a new scenario into the engine. This currently clears the existing
@@ -82,7 +82,7 @@ async def load_scenario_endpoint(
 # --- GET /scenarios/current ---
 @router.get("/scenarios/current", response_model=CurrentScenarioResponse, tags=["Scenarios"])
 async def get_current_scenario(
-    engine: Engine = Depends(get_engine_dependency)
+    engine: Engine = Depends(get_engine_dependency_http) # <--- Use HTTP version
 ):
     """Get details about the currently loaded scenario."""
     logger.debug("API Request: Get current scenario")

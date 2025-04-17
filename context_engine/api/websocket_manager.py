@@ -13,8 +13,10 @@ class WebSocketManager:
         logger.info("WebSocketManager initialized.")
 
     async def connect(self, websocket: WebSocket):
-        """Accepts a new WebSocket connection."""
-        # await websocket.accept()
+        """
+        Adds a WebSocket connection to the active connections.
+        Note: The WebSocket should already be accepted before passing to this method.
+        """
         self.active_connections.append(websocket)
         logger.info(f"WebSocket connected: {websocket.client}. Total connections: {len(self.active_connections)}")
 
