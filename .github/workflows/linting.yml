@@ -1,0 +1,11 @@
+name: Linting (Placeholder)
+
+# This workflow is triggered manually only
+on: [workflow_dispatch]
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest # Or your preferred OS
+    steps:
+      - name: Placeholder Step
+        run: echo "Linting workflow is set up but not yet configured."
