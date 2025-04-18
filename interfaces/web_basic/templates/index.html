@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Context Engine - Basic Interface</title>
+    <!-- Link to the CSS file -->
     <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -20,6 +21,7 @@
                  </select>
                  <button id="load-scenario-button" title="Load selected scenario">Load</button>
             </span>
+            <!-- End Moved Controls -->
         </div>
     </header>
 
@@ -36,6 +38,7 @@
 
             <h2>Agents Present</h2>
             <ul id="agents-list" class="info-list scrollable">
+                <!-- Made list scrollable -->
                 <li>Loading agents...</li>
             </ul>
         </div>
@@ -48,17 +51,25 @@
                 <label for="debug-log-toggle">Show Debug Log</label>
             </div>
             <div id="log-output" class="output-area scrollable">
+                <!-- Log messages will be appended here by script.js -->
                 <div class="log-entry log-system-info">
                     <span class="log-timestamp">[...] </span><span>Initializing interface...</span>
                 </div>
             </div>
 
             <h2>Command Input</h2>
-            <div class="command-input-area">
-                <span>></span>
-                <input type="text" id="command-input" placeholder="Enter command...">
-                <!-- Added Send Button Back -->
-                <button id="send-command-button">Send</button>
+            <!-- Container for positioning history dropdown -->
+            <div class="command-input-container">
+                <div class="command-input-area">
+                    <span>></span>
+                    <input type="text" id="command-input" placeholder="Enter command..." autocomplete="off">
+                    <!-- Added Send Button Back -->
+                    <button id="send-command-button">Send</button>
+                </div>
+                <!-- Command History Dropdown Structure (Initially hidden) -->
+                <div id="command-history-dropdown" class="history-dropdown">
+                    <!-- History items will be populated here by JS -->
+                </div>
             </div>
         </div>
     </main>
@@ -67,6 +78,7 @@
         <p>Context Engine v0.1.0</p>
     </footer>
 
+    <!-- Link to the JavaScript file -->
     <script src="/static/script.js"></script>
 </body>
 </html>
