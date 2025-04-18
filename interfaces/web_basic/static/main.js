@@ -26,7 +26,7 @@ async function initializeApp() {
     WS.connectWebSocket(); // Establish WebSocket connection
 
     // Populate dropdown first, then fetch other state.
-    await API.getAvailableScenarios(); // Populates dropdown & calls API.getCurrentScenario inside
+    await API.getAvailableScenarios(); // This now calls updateCurrentScenarioInfo on success
 
     // Fetch other initial states.
     const results = await Promise.allSettled([
