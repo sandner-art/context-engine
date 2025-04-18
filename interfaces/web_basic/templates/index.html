@@ -3,65 +3,70 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Context Engine UI</title>
-    <!-- Link to CSS file -->
+    <title>Context Engine - Basic Interface</title>
     <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
     <header>
-        <h1>Context Engine - Experimental UI</h1>
+        <h1>Context Engine Interface</h1>
+        <div class="status-bar">
+            <span id="simulation-status">Status: Loading...</span> |
+            <span id="scenario-info">Scenario: Loading...</span>
+            <!-- Moved Scenario Controls Here -->
+            <span class="scenario-controls-inline">
+                 <label for="scenario-select">Load:</label>
+                 <select id="scenario-select" title="Select a scenario to load">
+                     <option value="">Loading...</option>
+                 </select>
+                 <button id="load-scenario-button" title="Load selected scenario">Load</button>
+            </span>
+        </div>
     </header>
 
-    <main>
-        <section id="status-section">
-            <h2>Status</h2>
-            <div id="status-info">
-                <p>Turn: <span id="turn-number">--</span></p>
-                <p>Scenario: <span id="scenario-name">--</span> (<span id="scenario-desc">--</span>)</p>
+    <main class="container">
+        <!-- Left Panel: Interaction and Agents -->
+        <div class="panel left-panel">
+            <!-- Added Location Name Heading -->
+            <h3 id="current-location-name">Current Location: Unknown</h3>
+            <h2>Interaction Window</h2>
+            <div id="interaction-window" class="output-area">
+                <!-- Description only will appear here -->
+                <p>Loading initial view...</p>
             </div>
-        </section>
 
-        <section id="scenario-control-section">
-            <h2>Load Scenario</h2>
-            <select id="scenario-select">
-                <!-- Options will be populated by JS -->
-                <option value="">Select Scenario...</option>
-            </select>
-            <button id="load-scenario-btn">Load</button>
-            <div id="load-status" class="status-message"></div>
-        </section>
-
-        <section id="interaction-section">
-            <h2>Interaction</h2>
-            <div id="location-display">
-                <h3>Current View</h3>
-                <pre id="location-description">Loading...</pre>
-            </div>
-            <div id="command-area">
-                <input type="text" id="command-input" placeholder="Enter command (e.g., look, go north, examine key)...">
-                <button id="send-command-btn">Send</button>
-            </div>
-            <div id="output-log">
-                <h3>Log / Output</h3>
-                <pre id="output-content"></pre>
-            </div>
-        </section>
-
-        <section id="agents-section">
-            <h2>Active Agents</h2>
-            <ul id="agent-list">
-                <li>Loading...</li>
+            <h2>Agents Present</h2>
+            <ul id="agents-list" class="info-list scrollable">
+                <li>Loading agents...</li>
             </ul>
-            <!-- Detailed agent view could go here later -->
-        </section>
+        </div>
 
+        <!-- Right Panel: Log and Command Input -->
+        <div class="panel right-panel">
+            <h2>Engine Log</h2>
+            <div class="log-controls">
+                <input type="checkbox" id="debug-log-toggle">
+                <label for="debug-log-toggle">Show Debug Log</label>
+            </div>
+            <div id="log-output" class="output-area scrollable">
+                <div class="log-entry log-system-info">
+                    <span class="log-timestamp">[...] </span><span>Initializing interface...</span>
+                </div>
+            </div>
+
+            <h2>Command Input</h2>
+            <div class="command-input-area">
+                <span>></span>
+                <input type="text" id="command-input" placeholder="Enter command...">
+                <!-- Added Send Button Back -->
+                <button id="send-command-button">Send</button>
+            </div>
+        </div>
     </main>
 
     <footer>
         <p>Context Engine v0.1.0</p>
     </footer>
 
-    <!-- Link to JavaScript file (defer ensures HTML is parsed first) -->
-    <script src="/static/script.js" defer></script>
+    <script src="/static/script.js"></script>
 </body>
 </html>

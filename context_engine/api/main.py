@@ -18,6 +18,7 @@ from .endpoints import kg_inspector
 from .endpoints import simulation_state
 from .endpoints import scenario_manager
 from .endpoints import streaming # Import streaming endpoint router
+from .endpoints import scenario_manager # .endpoints.scenario_manager
 
 # Import engine components, logger, Engine class as before...
 from ..config_loader import load_config, EngineSettings

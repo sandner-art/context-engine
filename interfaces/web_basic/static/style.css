@@ -1,125 +1,261 @@
-/* Basic Reset & Dark Theme */
+/* interfaces/web_basic/static/style.css */
 body {
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol";
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
     background-color: #1e1e1e;
     color: #d4d4d4;
-    line-height: 1.6;
     margin: 0;
-    padding: 20px;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
 }
 
-h1, h2, h3 {
-    color: #569cd6;
+header {
+    background-color: #333;
+    color: #eee;
+    padding: 10px 20px;
+    border-bottom: 2px solid #555;
+}
+
+header h1 {
+    margin: 0;
+    font-size: 1.5em;
+    display: inline-block;
+}
+
+.status-bar {
+    padding: 5px 10px;
+    background-color: #2a2a2a;
+    color: #ccc;
+    font-size: 0.9em;
+    display: flex; /* Use flexbox for alignment */
+    align-items: center; /* Center items vertically */
+    gap: 15px; /* Add some space between items */
+    flex-wrap: wrap; /* Allow wrapping on smaller screens */
+    border-bottom: 1px solid #444; /* Separator line */
+}
+
+.scenario-controls-inline {
+    margin-left: auto; /* Push scenario controls to the right */
+    display: inline-flex; /* Keep label, select, button together */
+    align-items: center;
+    gap: 5px; /* Space within controls */
+}
+
+.scenario-controls-inline label {
+    margin-right: 3px;
+}
+
+.scenario-controls-inline select,
+.scenario-controls-inline button {
+    padding: 2px 5px;
+    font-size: 0.9em; /* Match status bar font size */
+    background-color: #444;
+    color: #eee;
+    border: 1px solid #666;
+    border-radius: 3px;
+    cursor: pointer;
+}
+.scenario-controls-inline button:hover {
+    background-color: #555;
+}
+.scenario-controls-inline select:disabled,
+.scenario-controls-inline button:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+
+main.container {
+    display: flex;
+    flex-grow: 1; /* Allow main content to fill space */
+    padding: 15px;
+    gap: 15px; /* Space between panels */
+    overflow: hidden; /* Prevent container overflow */
+}
+
+.panel {
+    background-color: #252526;
+    border: 1px solid #3a3a3a;
+    border-radius: 5px;
+    padding: 15px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden; /* Prevent panel content overflow */
+}
+
+.left-panel {
+    flex: 1; /* Adjust flex ratio as needed */
+    min-width: 300px; /* Minimum width */
+}
+
+.right-panel {
+    flex: 2; /* Adjust flex ratio as needed */
+}
+
+.panel h2 {
+    margin-top: 0;
+    margin-bottom: 10px;
+    font-size: 1.2em;
+    color: #eee;
     border-bottom: 1px solid #444;
     padding-bottom: 5px;
-    margin-top: 20px;
-    margin-bottom: 10px;
+}
+.panel h3 { /* Style for location name */
+    margin-top: 0;
+    margin-bottom: 5px;
+    font-size: 1.1em;
+    color: #9cdcfe; /* Light blue for location name */
 }
 
-h1 {
-    text-align: center;
-    border-bottom: 2px solid #569cd6;
-}
 
-header, footer {
-    text-align: center;
-    margin-bottom: 20px;
-    color: #888;
-}
-
-main {
-    max-width: 900px;
-    margin: 0 auto;
-    background-color: #252526;
-    padding: 15px 30px;
-    border-radius: 5px;
-    box-shadow: 0 2px 5px rgba(0,0,0,0.3);
-}
-
-section {
-    margin-bottom: 30px;
-    padding-bottom: 15px;
-    border-bottom: 1px dashed #444;
-}
-
-section:last-child {
-    border-bottom: none;
-}
-
-/* Status & Controls */
-#status-info p, #scenario-control-section {
-    margin-bottom: 10px;
-}
-
-#status-info span {
-    font-weight: bold;
-    color: #9cdcfe;
-}
-
-select, input[type="text"], button {
-    padding: 8px 12px;
-    margin-right: 10px;
-    border: 1px solid #3c3c3c;
-    background-color: #3c3c3c;
-    color: #d4d4d4;
-    border-radius: 3px;
-    font-size: 1em;
-}
-
-input[type="text"] {
-    width: calc(100% - 100px); /* Adjust width as needed */
-}
-
-button {
-    cursor: pointer;
-    background-color: #0e639c;
-    border-color: #1f7ebc;
-}
-
-button:hover {
-    background-color: #1f7ebc;
-}
-
-.status-message {
-    margin-top: 10px;
-    font-style: italic;
-    color: #ce9178; /* Orange-ish for status/errors */
-}
-
-/* Interaction Area */
-#location-display, #output-log {
-    background-color: #1e1e1e;
-    border: 1px solid #444;
-    padding: 15px;
-    margin-top: 10px;
-    border-radius: 3px;
-    max-height: 300px; /* Limit height */
-    overflow-y: auto; /* Add scrollbar if needed */
-}
-
-pre {
-    white-space: pre-wrap; /* Allow text wrapping */
-    word-wrap: break-word;
-    margin: 0;
+.output-area {
+    background-color: #1c1c1c;
+    border: 1px solid #333;
+    padding: 10px;
     font-family: Consolas, Monaco, 'Andale Mono', 'Ubuntu Mono', monospace;
     font-size: 0.95em;
+    line-height: 1.5;
+    flex-grow: 1; /* Allow output areas to grow */
+    overflow-y: auto; /* Enable vertical scrolling */
+    margin-bottom: 15px; /* Space below output areas */
 }
 
-#command-area {
-    margin-top: 15px;
-    display: flex;
-    align-items: center;
+.scrollable {
+    overflow-y: auto; /* Explicitly make lists scrollable */
+    /* Define a max-height or let flexbox handle sizing */
+     max-height: 150px; /* Example max height for agent list */
+     background-color: #1c1c1c; /* Match other output areas */
+     border: 1px solid #333;
+     padding: 5px 10px;
 }
 
-/* Agent List */
-#agent-list {
+#interaction-window {
+    min-height: 100px; /* Ensure minimum height */
+    white-space: pre-wrap; /* Preserve formatting */
+}
+.interaction-location { /* Style for location descriptions */
+    color: #d4d4d4; /* Standard text color */
+}
+.interaction-examine { /* Style for examine results */
+    color: #dcdcaa; /* Yellowish, similar to dialogue */
+}
+.interaction-error { color: #f88; font-weight: bold;}
+
+
+.info-list {
     list-style: none;
     padding: 0;
+    margin: 0 0 15px 0; /* Space below lists */
+}
+.info-list li {
+    padding: 3px 5px; /* Adjust padding */
+    /* Removed commented-out border-bottom rule */
+}
+/* REMOVED EMPTY RULE: .info-list li:last-child {} */
+
+/* Make agent list items not look interactive if no handler added yet */
+/* #agents-list li:hover { background-color: #333; cursor: pointer; } */
+
+
+/* Log Styles */
+.log-controls {
+    margin-bottom: 5px;
+    font-size: 0.9em;
+    color: #aaa;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.log-controls label { cursor: pointer;}
+
+#log-output {
+    min-height: 200px; /* Ensure minimum height */
+    /* max-height: 60vh; */ /* Or set a max viewport height */
+}
+.log-entry { margin-bottom: 2px; word-wrap: break-word; } /* Allow long lines to wrap */
+.log-timestamp { color: #777; font-size: 0.9em; margin-right: 5px; }
+.log-info { color: #aaa; }
+.log-success { color: #8f8; }
+.log-api-success { color: #afc;}
+.log-system-success { color: #bfb; }
+.log-error { color: #f88; font-weight: bold; }
+.log-api-error { color: #faa; font-weight: bold; }
+.log-system-error { color: #fbb; font-weight: bold; }
+.log-warn { color: #ff8; }
+.log-command { color: #9cdcfe; font-style: italic; } /* Use input color */
+.log-event { color: #4ec9b0; } /* Teal for events */
+.log-speech { color: #dcdcaa; } /* Yellowish for speech */
+.log-action-error { color: #f88; }
+.log-action-success { color: #bd7; }
+.log-world-event { color: #fbf; font-weight: bold; }
+.log-turn-marker { color: #555; text-align: center; margin: 5px 0; font-style: italic; }
+.log-api-call { color: #bbb; font-style: italic;}
+.log-debug-event { color: #668; font-family: monospace; white-space: pre-wrap; font-size: 0.85em; }
+
+
+.command-input-area {
+    display: flex;
+    align-items: center;
+    background-color: #1c1c1c;
+    border: 1px solid #333;
+    padding: 5px 5px 5px 10px; /* Adjust padding */
+}
+.command-input-area span { /* The ">" */
+    margin-right: 5px;
+    color: #9cdcfe;
+    font-weight: bold;
+}
+#command-input {
+    flex-grow: 1;
+    background-color: transparent;
+    border: none;
+    color: #d4d4d4;
+    outline: none;
+    font-family: Consolas, Monaco, 'Andale Mono', 'Ubuntu Mono', monospace;
+    font-size: 0.95em;
+    padding: 3px 0; /* Adjust vertical padding */
+}
+#send-command-button { /* Style the send button */
+    padding: 3px 10px;
+    margin-left: 5px;
+    background-color: #444;
+    color: #eee;
+    border: 1px solid #666;
+    border-radius: 3px;
+    cursor: pointer;
+    font-size: 0.9em;
+}
+#send-command-button:hover { background-color: #555; }
+#send-command-button:disabled { opacity: 0.6; cursor: not-allowed; }
+
+footer {
+    background-color: #333;
+    color: #aaa;
+    text-align: center;
+    padding: 8px;
+    font-size: 0.8em;
+    border-top: 1px solid #555;
 }
 
-#agent-list li {
-    background-color: #3c3c3c;
-    margin-bottom: 5px;
-    padding: 5px 10px;
-    border-radius: 3px;
+/* Responsive adjustments (optional example) */
+@media (max-width: 768px) {
+    main.container {
+        flex-direction: column;
+    }
+    .status-bar {
+        font-size: 0.8em;
+        gap: 10px;
+        flex-direction: column; /* Stack status items */
+        align-items: flex-start; /* Align left */
+    }
+    .scenario-controls-inline {
+        margin-left: 0; /* Don't push right */
+        margin-top: 5px;
+        width: 100%;
+        justify-content: flex-start;
+    }
+    .panel {
+        flex-basis: auto; /* Reset flex basis */
+    }
 }
