@@ -58,7 +58,7 @@ function handleWebSocketMessage(message) {
     }
 
     // Handle User-Friendly Logging and UI Updates
-    console.log(`Handling WS Event: ${event_type}`, payload); // Keep console log
+    console.log(`Handling WS Event: ${event_type}`, payload);
     let logMsg = null; let logType = 'event';
 
     switch (event_type) {
@@ -74,34 +74,35 @@ function handleWebSocketMessage(message) {
                 logMsg = `Action Failed (${payload.agent_id} ${payload.action_type}): ${payload.error || '?'}`;
                 if (payload.details?.error) logMsg += ` (${payload.details.error})`;
                 logType = 'action-error';
-            } else { // Log specific successful actions if needed
+            } else { // Log specific successes
                 if (payload.action_type === 'PICKUP') {
-                    logMsg = `${payload.agent_id} picked up ${payload.details?.target_id || 'item'}.`;
-                    logType = 'action-success';
-                    if (payload.agent_id === State.currentPlayerId) API.getActiveAgents(); // Refresh player inventory implicitly via agent list
+                    logMsg = `${payload.agent_id} picked up ${payload.details?.target_id || 'item'}.`; logType = 'action-success';
+                    if (payload.agent_id === State.currentPlayerId) API.getActiveAgents(); // Refresh inventory implicitly
                 } else if (payload.action_type === 'DROP') {
-                    logMsg = `${payload.agent_id} dropped ${payload.details?.target_id || 'item'}.`;
-                    logType = 'action-success';
+                    logMsg = `${payload.agent_id} dropped ${payload.details?.target_id || 'item'}.`; logType = 'action-success';
                     if (payload.agent_id === State.currentPlayerId) API.getActiveAgents(); // Refresh inventory
-                    // Refresh location view shortly after item is dropped there
-                    setTimeout(() => API.getLocationData(State.currentLocationName).then(d => d && UI.updateInteractionDisplay(d.name, d.description)), 100); // Use current location name state
+                    // Refresh location view shortly after item is dropped there, using known location ID state
+                    setTimeout(() => API.getLocationData(State.currentLocationId).then(d => { // <<< Use State.currentLocationId
+                        if (d) UI.updateInteractionDisplay(d.name, d.description, 'location', d.id); // <<< Pass ID back
+                    }), 100);
                 } else if (payload.action_type === 'USE') {
-                    logMsg = `${payload.agent_id} used ${payload.parameters?.target_id || 'item'} on ${payload.parameters?.on_target_id || 'target'}. Outcome: ${payload.details?.outcome || '?'}`;
-                    logType = 'action-success';
+                    logMsg = `${payload.agent_id} used ${payload.parameters?.target_id || 'item'} on ${payload.parameters?.on_target_id || 'target'}. Outcome: ${payload.details?.outcome || '?'}`; logType = 'action-success';
                 }
             }
             break;
         case 'CHEST_UNLOCKED':
              logMsg = `${payload.agent_id} unlocked ${payload.target_id}!`; logType = 'world-event';
-             // Refresh view shortly after chest state changes
-             setTimeout(() => API.getLocationData(State.currentLocationName).then(d => d && UI.updateInteractionDisplay(d.name, d.description)), 100); // Use current location name state
+             // Refresh view using known location ID state
+             setTimeout(() => API.getLocationData(State.currentLocationId).then(d => { // <<< Use State.currentLocationId
+                 if (d) UI.updateInteractionDisplay(d.name, d.description, 'location', d.id); // <<< Pass ID back
+             }), 100);
              break;
         case 'ENTITY_EXAMINED':
              logMsg = `${payload.agent_id} examined ${payload.target_id}.`; logType = 'action-success'; // Keep log simple
              if (payload.agent_id === State.currentPlayerId) {
                  console.log("Player examined, updating interaction window via WS.");
-                 // Use description from payload; use target_id as name placeholder for now
-                 UI.updateInteractionDisplay(payload.target_id, payload.description, 'examine');
+                 // Update view directly from payload; Pass ID for consistency if available (though examine doesn't usually change location ID state)
+                 UI.updateInteractionDisplay(payload.target_id, payload.description, 'examine', State.currentLocationId);
              }
              break;
         case 'AGENT_ENTERED_LOCATION':
@@ -110,20 +111,41 @@ function handleWebSocketMessage(message) {
                  UI.addLogMessage("You entered a new area.", "info");
                  console.log(`Player entered ${payload.location_id}, fetching details via WS.`);
                  // Fetch details for the specific location ID from the event
-                 // Use a slightly longer delay to allow backend state to potentially settle
-                 setTimeout(() => API.getLocationData(payload.location_id).then(data => {
-                     if (data) { UI.updateInteractionDisplay(data.name, data.description); }
-                 }), 150); // Delay 150ms
+                 // Use a slightly longer delay to help ensure backend KG is consistent
+                 setTimeout(() => API.getLocationData(payload.location_id).then(data => { // <<< Use payload.location_id
+                     if (data) { UI.updateInteractionDisplay(data.name, data.description, 'location', data.id); } // <<< Pass correct ID back
+                 }), 150);
              }
              break;
         case 'SCENARIO_LOADED':
             const scenarioName = payload.scenario_name || 'Unknown'; const success = payload.success; const errorMsg = payload.error;
-            logMsg = `Scenario Load: ${scenarioName} ${success ? 'OK' : 'FAILED'}${errorMsg ? ` (${errorMsg})` : ''}`;
-            logType = success ? 'system-success' : 'system-error';
-            API.getCurrentScenario(); // Update status bar & dropdown selection
+            logMsg=`Scenario Load: ${scenarioName} ${success ? 'OK' : 'FAILED'}${errorMsg?` (${errorMsg})`:''}`; logType=success?'system-success':'system-error';
+            API.getCurrentScenario(); // Update status bar/dropdown selection
             if (success) {
                 UI.setScenarioControlsEnabled(true); // Re-enable controls
-                UI.updateInteractionDisplay('Loading...', 'Waiting for player location event...'); // Clear view, wait for AGENT_ENTERED
+                UI.updateInteractionDisplay('Loading...', 'Scenario loaded. Fetching initial view...', 'loading'); // Show loading state
+
+                // <<< TRIGGER INITIAL LOOK COMMAND HERE after successful load event >>>
+                console.log("Scenario loaded successfully via WS, sending initial 'look' command...");
+                 setTimeout(async () => {
+                    const response = await API.sendCommandAPI('look'); // Use the API function
+                     if (response?.status === 'processed_look_success' && response?.message) {
+                         console.log("Initial Look response received after scenario load event.");
+                         const parts = response.message.split('\n');
+                         const nameMatch = parts[0].match(/^\[(.*?)\]/);
+                         const name = nameMatch ? nameMatch[1] : 'Unknown';
+                         const description = parts.slice(1).join('\n').trim();
+                         // We need the location ID. The 'look' response doesn't give it easily.
+                         // Let's try to fetch the location data using the name, but this is brittle.
+                         // A better long-term solution is needed here.
+                         // For now, just update name/desc, ID might be missing initially.
+                         UI.updateInteractionDisplay(name, description, 'location');
+                         // TODO: Find a better way to get initial location ID after load. Maybe query agent status?
+                     } else {
+                          UI.addLogMessage("Failed to get initial location via look command after scenario load.", "api-error");
+                          UI.updateInteractionDisplay("Error", "Could not get initial location details.", "error");
+                     }
+                 }, 200); // Short delay
             }
             break;
         case 'AGENTS_REGISTERED':

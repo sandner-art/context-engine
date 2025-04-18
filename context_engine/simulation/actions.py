@@ -290,51 +290,37 @@ async def action_pickup(
         if not agent_location_id: raise ValueError("Agent location unknown")
         target_data = await kg.get_node(target_id);
         if not target_data: raise ValueError(f"Item '{target_id}' does not exist.")
-        if target_data.get("type") != "Item": raise ValueError(f"Target '{target_id}' is not an Item.")
+
+        # --- CORRECTED Case-Insensitive Check ---
+        target_type = target_data.get("type", "") # Get type, default to empty string
+        if not isinstance(target_type, str) or target_type.lower() != "item":
+             logger.error(f"PICKUP Check Failed: Node {target_id} type is '{target_type}', not 'Item'. Data: {target_data}")
+             raise ValueError(f"Target '{target_id}' is not an Item (Type found: '{target_type}').")
+        # --- END CORRECTION ---
 
         item_location_edge = await _find_specific_edge(kg, target_id, agent_location_id, "LOCATED_IN")
+        # ... rest of the function remains the same ...
         if not item_location_edge:
              holders = await kg.find_edges({"relation_type": "HAS_ITEM", "v": target_id})
-             if holders:
-                  holder_id = holders[0][0]
-                  if holder_id == agent_id: raise ValueError(f"Already holding item '{target_id}'.")
-                  else: raise ValueError(f"Item '{target_id}' already held by '{holder_id}'.")
-             else: raise ValueError(f"Item '{target_id}' not in location '{agent_location_id}'.")
-
-        # --- Perform pickup ---
-        loc_edge_key = item_location_edge[2] if len(item_location_edge) > 2 else None
+             if holders: holder_id = holders[0][0]; raise ValueError(f"Already held by '{holder_id}'.") if holder_id == agent_id else ValueError(f"Item held by '{holder_id}'.")
+             else: raise ValueError(f"Item not in location '{agent_location_id}'.")
+        loc_edge_key = item_location_edge[2] if len(item_location_edge) > 2 else None # Adapt key extraction if needed
         await kg.remove_edge(item_location_edge[0], item_location_edge[1], key=loc_edge_key)
         logger.debug(f"Removed LOCATED_IN edge for item {target_id}")
-
         await kg.add_edge(agent_id, target_id, data={"relation_type": "HAS_ITEM", "pickup_time": time.time()})
         logger.debug(f"Added HAS_ITEM edge: {agent_id} -> {target_id}")
-
         await kg.update_node(agent_id, {"current_state": "interacting"})
         logger.info(f"Agent '{agent_id}' picked up '{target_id}'."); success = True
-
-        await event_bus.publish("ITEM_PICKED_UP", {
-            "agent_id": agent_id, "item_id": target_id, "location_id": agent_location_id
-        })
-
+        await event_bus.publish("ITEM_PICKED_UP", {"agent_id": agent_id, "item_id": target_id, "location_id": agent_location_id})
         try:
-            logger.debug(f"ACTION_PICKUP: About to call add_memory for agent {agent_id}") # <<< ADDED LOG
-            await add_memory(
-                kg=kg, agent_id=agent_id, event_type="ACTION_PICKUP",
-                content={"item_id": target_id, "location_id": agent_location_id},
-                involved_entities=[target_id, agent_location_id]
-            )
+            await add_memory( kg=kg, agent_id=agent_id, event_type="ACTION_PICKUP", content={"item_id": target_id, "location_id": agent_location_id}, involved_entities=[target_id, agent_location_id] )
             details["memory_added"] = True
-        except Exception as mem_e:
-            logger.exception(f"Memory Error PICKUP {agent_id}: {mem_e}")
-            details["memory_added"] = False
+        except Exception as mem_e: logger.exception(f"Memory Error PICKUP {agent_id}: {mem_e}"); details["memory_added"] = False
 
     except Exception as e:
          logger.exception(f"Error PICKUP {agent_id}: {e}"); error_msg = str(e); success = False
     finally:
-        await event_bus.publish("AGENT_ACTION_EXECUTED", {
-            "agent_id": agent_id, "action_type": "PICKUP", "parameters": parameters,
-            "success": success, "error": error_msg, "details": details
-        })
+        await event_bus.publish("AGENT_ACTION_EXECUTED", { "agent_id": agent_id, "action_type": "PICKUP", "parameters": parameters, "success": success, "error": error_msg, "details": details })
 
 async def action_drop(
     kg: BaseKnowledgeGraph, event_bus: EventBus, agent_id: NodeID, parameters: Dict[str, Any]

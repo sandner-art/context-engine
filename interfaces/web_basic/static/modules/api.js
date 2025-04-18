@@ -78,40 +78,54 @@ export async function getActiveAgents() {
 
 // Fetches location node data using KG endpoint - Returns structured data {name, description} or null
 export async function getLocationData(locationId) {
-    if (!locationId) {
-        addLogMessage("getLocationData: No location ID provided.", "warn"); // Use specific func name
-        return null;
-    }
+    if (!locationId) { addLogMessage("getLocationData: No location ID provided.", "warn"); return null; }
     console.log(`getLocationData: Fetching details for location ID: ${locationId}`);
     try {
-        // Make sure addLogMessage is imported or passed if used here
-        // addLogMessage(`Fetching loc details: ${locationId}...`, 'api-call');
-        const nodeData = await fetchAPI(`/kg/nodes/${locationId}`); // Use KG node endpoint
-
-        // <<< Log the raw response from the API >>>
+        const nodeData = await fetchAPI(`/kg/nodes/${locationId}`);
         console.log(`getLocationData: Raw response for ${locationId}:`, nodeData);
-
         if (nodeData && nodeData.data) {
              const result = {
-                 name: nodeData.data.name || locationId, // Use name or ID as fallback
+                 id: nodeData.node_id || locationId, // <<< Use node_id from response primarily
+                 name: nodeData.data.name || locationId,
                  description: nodeData.data.description || "No description available."
              };
-             console.log(`getLocationData: Success for ${locationId}. Parsed:`, result); // Log success
-             return result;
+             console.log(`getLocationData: Success for ${locationId}. Parsed:`, result);
+             return result; // Return object with id, name, desc
         } else {
-            // Log specific failure reason
-            const errorMsg = nodeData?.error || `Location node '${locationId}' data missing or invalid response.`;
+            const errorMsg = nodeData?.error || `Location node '${locationId}' data missing/invalid.`;
             console.error(`getLocationData: Failed for ${locationId}. Reason: ${errorMsg}`);
-            addLogMessage(`Location Fetch Error: ${errorMsg}`, 'api-error');
-            return null;
+            addLogMessage(`Location Fetch Error: ${errorMsg}`, 'api-error'); return null;
         }
-    } catch (error) {
-        // Error already logged by fetchAPI
-        console.error(`getLocationData: Exception caught for ${locationId}:`, error); // Log exception
-        return null; // Return null on error
-    }
+    } catch (error) { console.error(`getLocationData: Exception for ${locationId}:`, error); return null; }
 }
 
+
+export async function fetchAndDisplayLocationViaLook() {
+    addLogMessage("Looking around (manual)...", "info");
+    console.log("Fetching current location view via 'look' command...");
+    try {
+       // Rely on sendCommandAPI to handle the call and logging
+       const response = await sendCommandAPI('look'); // Use the existing command sender
+
+       // Update UI based on the specific response structure of the LOOK_API handler
+       if (response?.status === 'processed_look_success' && response?.message) {
+            const parts = response.message.split('\n');
+            const nameMatch = parts[0].match(/^\[(.*?)\]/);
+            const name = nameMatch ? nameMatch[1] : 'Unknown';
+            const description = parts.slice(1).join('\n').trim();
+            // We don't easily get the location ID from this response string,
+            // so we only update name/desc here, hoping the ID state is already correct.
+            UI.updateInteractionDisplay(name, description, 'location');
+       } else {
+           const errorMsg = response?.message || response?.status || 'Unknown look error';
+           UI.updateInteractionDisplay('Error', `Could not get location info: ${errorMsg}`, 'error');
+           // Don't log API error again, sendCommandAPI already did
+       }
+   } catch (error) {
+       // Error already logged by sendCommandAPI/fetchAPI
+       UI.updateInteractionDisplay('Error', `Failed to execute look command.`, 'error');
+   }
+}
 
 export async function getAvailableScenarios() {
     console.log("Fetching available scenarios...");

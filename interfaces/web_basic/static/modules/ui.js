@@ -16,38 +16,38 @@ export function addLogMessage(message, type = 'info') {
 }
 
 // --- Interaction Window Update ---
-export function updateInteractionDisplay(locationName, description, type = 'location') {
+export function updateInteractionDisplay(locationName, description, type = 'location', locationId = null) {
     const nameToShow = locationName || 'Unknown';
     const descriptionToShow = description || "You see nothing further of note.";
 
-    // <<< Add specific logging for this function call >>>
-    console.log(`UI: updateInteractionDisplay called with Name='${nameToShow}', Desc='${descriptionToShow.substring(0, 30)}...', Type='${type}'`);
+    console.log(`UI: updateInteractionDisplay called with ID='${locationId}', Name='${nameToShow}', Desc='${descriptionToShow.substring(0, 30)}...', Type='${type}'`);
 
     // Update H3
     if (DOM.currentLocationNameH3) {
-        console.log(`UI: Updating H3 to: Current Location: ${nameToShow}`);
         DOM.currentLocationNameH3.textContent = `Current Location: ${nameToShow}`;
-        State.setLocationName(nameToShow); // Update state tracker
+        State.setLocationName(nameToShow); // Set display name state
     } else { console.warn("UI: #current-location-name missing"); }
 
     // Update Interaction Window Div
     if (DOM.interactionWindowDiv) {
-        console.log(`UI: Preparing to update interaction div. Description type: ${typeof descriptionToShow}, Content snippet: "${descriptionToShow.substring(0, 50)}..."`); // <<< Log description type and content
-        try {
-            DOM.interactionWindowDiv.innerHTML = ''; // Clear previous
-            const contentElement = document.createElement('div');
-            contentElement.className = `interaction-${type}`;
-            const formattedDescription = descriptionToShow.replace(/\n/g, '<br>'); // Format description
-            console.log(`UI: Setting innerHTML for interaction div with formatted content.`); // <<< Log before setting
-            contentElement.innerHTML = formattedDescription; // Set new content
-            DOM.interactionWindowDiv.appendChild(contentElement);
-            console.log(`UI: Successfully updated interaction div.`); // <<< Log after setting
-        } catch (error) {
-            console.error(`UI: Error setting innerHTML for interaction window:`, error); // <<< Log potential error during update
-             DOM.interactionWindowDiv.innerHTML = '<div class="interaction-error">Error displaying description.</div>'; // Show error in UI
-        }
+        DOM.interactionWindowDiv.innerHTML = ''; // Clear previous
+        const contentElement = document.createElement('div');
+        contentElement.className = `interaction-${type}`;
+        contentElement.innerHTML = descriptionToShow.replace(/\n/g, '<br>'); // Set new content
+        DOM.interactionWindowDiv.appendChild(contentElement);
     } else { console.error("UI: #interaction-window missing"); }
-    console.log(`UI: updateInteractionDisplay finished for ${nameToShow}.`); // Log finish
+
+    // <<< NEW: Update Location ID State if provided >>>
+    if (locationId) {
+        State.setLocationId(locationId);
+        console.log(`UI: Updated current location ID state to: ${locationId}`);
+    } else if (type === 'location') {
+        // If it's a location update but no ID was passed, we might lose track. Log a warning.
+        console.warn(`UI: updateInteractionDisplay called for location without providing locationId. State.currentLocationId might become stale.`);
+        // Optionally set ID to null or keep the old one? Setting to null might be safer.
+        // State.setLocationId(null);
+    }
+     console.log(`UI: updateInteractionDisplay finished for ${nameToShow}.`);
 }
 
 // --- Status Bar Updates ---
