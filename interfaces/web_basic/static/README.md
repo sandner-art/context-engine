@@ -10,5 +10,5 @@ interfaces/web_basic/static/
 │   └── websocket.js        # WebSocket connection and message handling
 ├── main.js                 # NEW main entry point, initializes everything
 ├── style.css               # Styles remain here
-└── script.js               # <<< DELETE THIS FILE after refactoring >>>
+
 ```
