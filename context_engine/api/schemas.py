@@ -1,7 +1,7 @@
 # context_engine/api/schemas.py
 
 from pydantic import BaseModel, Field
-from typing import Optional, Dict, Any, List, Union
+from typing import Optional, Dict, Any, List, Union, Literal # Added Literal
 
 # --- Existing Schemas ---
 class HealthResponse(BaseModel):
@@ -18,7 +18,7 @@ class CommandResponse(BaseModel):
     details: Optional[Dict[str, Any]] = None
 
 # --- KG Inspection Schemas ---
-NodeIDType = Union[str, int]
+NodeIDType = Union[str, int] # Allow string or int IDs
 
 class NodeResponse(BaseModel):
     node_id: NodeIDType
@@ -37,18 +37,38 @@ class NodeFindResponse(BaseModel):
     matching_node_ids: List[NodeIDType] = []
 
 class EdgeFindRequest(BaseModel):
-    conditions: Dict[str, Any] = Field(..., description="Conditions for edges: 'u', 'v', 'relation_type', and/or properties.")
+    # Allow specific keys for source/target/type, plus general properties
+    u: Optional[NodeIDType] = Field(None, description="Filter by source node ID.")
+    v: Optional[NodeIDType] = Field(None, description="Filter by target node ID.")
+    relation_type: Optional[str] = Field(None, description="Filter by relationship type (label).")
+    properties: Optional[Dict[str, Any]] = Field(None, description="Key-value pairs for edge properties to match.")
 
 class EdgeDetail(BaseModel):
      u: NodeIDType
      v: NodeIDType
-     relation_type: str
+     relation_type: Optional[str] = None # Type might be in properties for some KGs
      properties: Dict[str, Any]
 
 class EdgeFindResponse(BaseModel):
     matching_edges: List[EdgeDetail] = []
 
-# --- NEW Simulation/Agent Schemas ---
+
+# <<< NEW SCHEMAS for Relationship Check >>>
+
+class RelationshipCheckRequest(BaseModel):
+    u_node_id: NodeIDType = Field(..., description="Node ID of the source node.")
+    v_node_id: NodeIDType = Field(..., description="Node ID of the target node.")
+    relation_type: Optional[str] = Field(None, description="Specific relationship type (label) to check for (case-sensitive for Neo4j). If None, checks for any relationship between the nodes.")
+    # Add directionality later? e.g., direction: Literal['outgoing', 'incoming', 'both'] = 'outgoing'
+
+class RelationshipCheckResponse(BaseModel):
+    exists: bool = Field(..., description="True if at least one matching relationship exists, False otherwise.")
+    count: int = Field(0, description="Number of matching relationships found (relevant for multi-graphs).")
+    # Details removed for now for simplicity in the endpoint implementation
+    # details: Optional[List[Dict[str, Any]]] = Field(None, description="Properties of the found relationship(s), if requested and available.")
+
+
+# --- Simulation/Agent Schemas ---
 
 class SimulationStatusResponse(BaseModel):
     is_running: bool
@@ -72,7 +92,7 @@ class AgentStatusResponse(BaseModel):
     inventory: List[AgentInventoryItem] = Field([], description="Items currently held by the agent.")
     error: Optional[str] = None
 
-# --- NEW Scenario Schemas ---
+# --- Scenario Schemas ---
 class ScenarioLoadResponse(BaseModel):
     scenario_name: str
     success: bool
@@ -82,4 +102,24 @@ class ScenarioLoadResponse(BaseModel):
 class CurrentScenarioResponse(BaseModel):
     scenario_name: Optional[str] = None
     description: Optional[str] = None
-    # Could add more details later if needed
+
+# --- Memory Schema (Matches model, for API response validation) ---
+class MemoryNode(BaseModel):
+    """Pydantic model for representing a memory node in API responses."""
+    # Match fields from modules/memory/memory_models.py
+    node_id: str
+    node_type: str = Field("memory", Literal="memory") # Ensure type is memory
+    event_type: str
+    timestamp: float # Use float for timestamp
+    content: Optional[Dict[str, Any]] = None # Deserialized content
+    content_json: Optional[str] = None # Raw JSON string (optional to include)
+    # Optional fields from model
+    emotional_valence: Optional[float] = None
+    sensory_details: Optional[List[str]] = None
+    reliability: Optional[float] = None
+
+    class Config:
+         extra = 'allow' # Allow extra fields from KG if needed
+
+
+# Ensure NodeIDType is used consistently where applicable
